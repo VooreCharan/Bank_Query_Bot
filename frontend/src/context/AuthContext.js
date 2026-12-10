@@ -3,12 +3,17 @@ import { authAPI } from '../services/api';
 
 const AuthContext = createContext(null);
 
-// There is no login: every visitor gets an anonymous guest account, created
-// automatically and kept in localStorage so chat history survives reloads.
+/*
+ * Every visitor starts as an anonymous guest (no sign-in wall), so the bot works
+ * immediately. Creating an account upgrades the guest in place and signing in
+ * moves this device's guest chats to the account, so no history is lost.
+ */
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // null when closed, otherwise 'login' or 'register'
+  const [authModal, setAuthModal] = useState(null);
 
   const startGuestSession = useCallback(async () => {
     const response = await authAPI.guest();
@@ -43,6 +48,44 @@ export const AuthProvider = ({ children }) => {
     initSession();
   }, [initSession]);
 
+  const finishAuth = (response) => {
+    localStorage.setItem('token', response.data.access_token);
+    setUser(response.data.user);
+    setAuthModal(null);
+    return { success: true, user: response.data.user };
+  };
+
+  const authError = (err, fallback) => ({
+    success: false,
+    error: err.response?.data?.error || (err.response ? fallback : 'Could not reach the server. Check your connection.'),
+  });
+
+  const login = async (email, password) => {
+    try {
+      return finishAuth(await authAPI.login({ email, password }));
+    } catch (err) {
+      return authError(err, 'Sign in failed. Please try again.');
+    }
+  };
+
+  const register = async (username, email, password) => {
+    try {
+      return finishAuth(await authAPI.register({ username, email, password }));
+    } catch (err) {
+      return authError(err, 'Could not create the account. Please try again.');
+    }
+  };
+
+  // Sign out: forget the token and continue as a brand-new guest
+  const logout = async () => {
+    localStorage.removeItem('token');
+    try {
+      await startGuestSession();
+    } catch (err) {
+      setError('Could not connect to the server. Please try again.');
+    }
+  };
+
   const updateUser = async (data) => {
     try {
       const response = await authAPI.updateProfile(data);
@@ -64,7 +107,14 @@ export const AuthProvider = ({ children }) => {
         error,
         retry: initSession,
         updateUser,
+        login,
+        register,
+        logout,
         isAuthenticated: !!user,
+        isGuest: !user || !!user.is_guest,
+        authModal,
+        openAuth: (mode = 'login') => setAuthModal(mode),
+        closeAuth: () => setAuthModal(null),
       }}
     >
       {children}

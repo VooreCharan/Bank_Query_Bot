@@ -23,9 +23,15 @@ class User(db.Model):
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
     
+    @property
+    def is_guest(self):
+        # Guests are created by /auth/guest with a placeholder @guest.local email
+        return (self.email or '').endswith('@guest.local')
+
     def to_dict(self):
         return {
             'public_id': self.public_id,
+            'is_guest': self.is_guest,
             'username': self.username,
             'email': self.email,
             'preferred_language': self.preferred_language,
@@ -48,4 +54,32 @@ class ChatSession(db.Model):
             'user_id': self.user_id,
             'bank_name': self.bank_name,
             'created_at': self.created_at.isoformat()
+        }
+
+
+class ChatMessage(db.Model):
+    """One message in a chat session (user question or bot reply)."""
+    __tablename__ = 'chat_messages'
+
+    id = db.Column(db.Integer, primary_key=True)
+    session_id = db.Column(db.String(50), db.ForeignKey('chat_sessions.session_id'), nullable=False, index=True)
+    role = db.Column(db.String(10), nullable=False)  # 'user' or 'bot'
+    content = db.Column(db.Text, nullable=False)
+    sources = db.Column(db.Text)  # JSON-encoded list
+    bank_name = db.Column(db.String(100))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+
+    def to_dict(self):
+        import json
+        try:
+            sources = json.loads(self.sources) if self.sources else []
+        except ValueError:
+            sources = []
+        return {
+            'id': self.id,
+            'role': self.role,
+            'content': self.content,
+            'sources': sources,
+            'bank_name': self.bank_name,
+            'created_at': self.created_at.isoformat() + 'Z',
         }

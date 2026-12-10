@@ -46,17 +46,29 @@ const LatestUpdates = () => {
 
   return (
     <div className="updates-container">
-      <div className="updates-header">
-        <h1>Latest Banking Updates</h1>
+      <motion.div
+        className="updates-header"
+        initial={{ opacity: 0, y: 30, rotateX: 15 }}
+        animate={{ opacity: 1, y: 0, rotateX: 0 }}
+        transition={{ type: 'spring', stiffness: 110, damping: 16 }}
+      >
+        <div>
+          <span className="updates-eyebrow">Live feed</span>
+          <h1>
+            Latest <span className="gradient-text">banking updates</span>
+          </h1>
+          <p className="updates-subtitle">RBI policy, loans, farmer schemes and insurance news, refreshed from the web.</p>
+        </div>
         <motion.button
           className="refresh-btn"
           onClick={fetchUpdates}
-          whileHover={{ scale: 1.05}}
+          whileHover={{ y: -2 }}
           whileTap={{ scale: 0.95 }}
+          disabled={loading}
         >
-          <FaSync /> Refresh
+          <FaSync className={loading ? 'spin' : ''} /> Refresh
         </motion.button>
-      </div>
+      </motion.div>
 
       <div className="category-filters">
         {categories.map((category) => (
@@ -76,7 +88,9 @@ const LatestUpdates = () => {
 
       <div className="updates-grid">
         {loading ? (
-          <div className="loading-spinner">Loading updates...</div>
+          Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="update-skeleton" style={{ animationDelay: `${i * 0.1}s` }} />
+          ))
         ) : updates.length > 0 ? (
           updates.map((update, index) => (
             <UpdateCard key={index} update={update} index={index} />
