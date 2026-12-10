@@ -9,6 +9,7 @@ import re
 import secrets
 import time
 import uuid
+from utils.rate_limit import rate_limit, client_ip
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -49,6 +50,7 @@ def _token_response(user, status):
 
 
 @auth_bp.route('/register', methods=['POST'])
+@rate_limit('register', [(10, 3600)], by='ip')
 def register():
     """Create an account. A guest's chats are kept: the guest is upgraded in place."""
     data = request.get_json(silent=True) or {}
@@ -88,12 +90,13 @@ def register():
 
 
 @auth_bp.route('/login', methods=['POST'])
+@rate_limit('login', [(30, 900)], by='ip')
 def login():
     """Sign in. Chats started as a guest on this device move to the account."""
     data = request.get_json(silent=True) or {}
     email = (data.get('email') or '').strip().lower()
     password = data.get('password') or ''
-    key = f"{request.remote_addr}|{email}"
+    key = f"{client_ip()}|{email}"
 
     if _too_many_attempts(key):
         return jsonify({'error': 'Too many attempts. Please wait a few minutes and try again.'}), 429
@@ -116,6 +119,7 @@ def login():
     return _token_response(user, 200)
 
 @auth_bp.route('/guest', methods=['POST'])
+@rate_limit('guest', [(30, 3600), (200, 86400)], by='ip')
 def guest():
     """Create an anonymous guest user and return a JWT (no login required)."""
     try:

@@ -34,7 +34,19 @@ def create_app():
     # Health check
     @app.route('/api/health')
     def health():
-        return {'status': 'healthy', 'message': 'Banking Chatbot API is running'}
+        # Touch the database too, so a scheduled ping keeps Supabase from pausing
+        from sqlalchemy import text
+        try:
+            db.session.execute(text('SELECT 1'))
+            database = 'ok'
+        except Exception as e:
+            print(f"[WARNING] Health check database error: {e}")
+            db.session.rollback()
+            database = 'error'
+        status = 200 if database == 'ok' else 503
+        return {'status': 'healthy' if status == 200 else 'degraded',
+                'database': database,
+                'message': 'BankMitra API is running'}, status
     
     # Print registered routes for debugging
     print("\n" + "="*60)

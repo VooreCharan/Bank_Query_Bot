@@ -1,12 +1,18 @@
 from services.search_service import SearchService
-from supabase import create_client
-from config import Config
 from datetime import datetime
+import threading
+import time
+
+UPDATES_CACHE_SECONDS = 30 * 60
+
+# Shared by every BankingDataService instance: {category: (fetched_at, updates)}
+_updates_cache = {}
+_cache_lock = threading.Lock()
+
 
 class BankingDataService:
     def __init__(self):
         self.search_service = SearchService()
-        self.supabase = create_client(Config.SUPABASE_URL, Config.SUPABASE_KEY)
         
         self.banks_list = [
             "State Bank of India (SBI)",
@@ -31,53 +37,46 @@ class BankingDataService:
         return self.banks_list
     
     def fetch_latest_updates(self, category="all", limit=20):
-        """Fetch latest banking updates from various sources"""
+        """Latest banking news, cached for 30 minutes so each visit doesn't run 5 web searches."""
+        with _cache_lock:
+            cached = _updates_cache.get(category)
+        if cached and time.time() - cached[0] < UPDATES_CACHE_SECONDS:
+            return cached[1][:limit]
+
+        updates = self._fetch_updates(category)
+        if updates:
+            with _cache_lock:
+                _updates_cache[category] = (time.time(), updates)
+        elif cached:
+            return cached[1][:limit]  # search failed: older news beats an empty page
+        return updates[:limit]
+
+    def _fetch_updates(self, category):
         try:
             updates = []
-            
             categories_to_fetch = [category] if category != "all" else [
                 "loans", "rbi", "farmers", "insurance", "general"
             ]
-            
+            seen = set()
             for cat in categories_to_fetch:
-                results = self.search_service.get_latest_banking_updates(cat)
-                
-                for result in results:
-                    update = {
-                        'title': result.get('title', ''),
+                for result in self.search_service.get_latest_banking_updates(cat):
+                    title = result.get('title', '')
+                    if not title or title in seen:
+                        continue
+                    seen.add(title)
+                    updates.append({
+                        'title': title,
                         'description': result.get('snippet', ''),
                         'category': cat,
                         'source': result.get('link', ''),
                         'url': result.get('link', ''),
                         'created_at': datetime.utcnow().isoformat()
-                    }
-                    updates.append(update)
-            
-            # Store in database
-            if updates:
-                self._store_updates(updates)
-            
-            return updates[:limit]
-            
+                    })
+            return updates
         except Exception as e:
             print(f"Error fetching latest updates: {e}")
             return []
-    
-    def _store_updates(self, updates):
-        """Store updates in database"""
-        try:
-            # Check if updates already exist
-            for update in updates:
-                existing = self.supabase.table("banking_updates")\
-                    .select("id")\
-                    .eq("title", update['title'])\
-                    .execute()
-                
-                if not existing.data:
-                    self.supabase.table("banking_updates").insert(update).execute()
-        except Exception as e:
-            print(f"Error storing updates: {e}")
-    
+
     def search_bank_locations(self, query, bank_name=None):
         """Search for bank branches and ATMs"""
         try:

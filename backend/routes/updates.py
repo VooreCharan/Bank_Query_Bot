@@ -1,12 +1,14 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required
 from services.banking_data_service import BankingDataService
+from utils.rate_limit import rate_limit
 
 updates_bp = Blueprint('updates', __name__)
 banking_service = BankingDataService()
 
 @updates_bp.route('/updates', methods=['GET'])
 @jwt_required()
+@rate_limit('updates', [(30, 60)])
 def get_updates():
     """Get latest banking updates"""
     try:

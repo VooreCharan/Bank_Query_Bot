@@ -165,7 +165,9 @@ const ChatInterface = () => {
         requestLocationAndRetry(message, bank);
       }
     } catch (error) {
-      toast.error('Failed to send message');
+      toast.error(error.response?.status === 429
+        ? (error.response.data?.error || 'Too many messages. Please wait a moment.')
+        : 'Failed to send message');
       console.error('Error sending message:', error);
     } finally {
       setLoading(false);
