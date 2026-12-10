@@ -89,3 +89,25 @@ class ChatMessage(db.Model):
             'feedback': self.feedback,
             'created_at': self.created_at.isoformat() + 'Z',
         }
+
+
+class ChatDocument(db.Model):
+    """A PDF/text file a user uploaded to ask questions about. Only its text is kept."""
+    __tablename__ = 'chat_documents'
+
+    id = db.Column(db.Integer, primary_key=True)
+    public_id = db.Column(db.String(50), unique=True, nullable=False, default=lambda: str(uuid.uuid4()))
+    user_id = db.Column(db.String(50), db.ForeignKey('users.public_id'), nullable=False, index=True)
+    filename = db.Column(db.String(160), nullable=False)
+    text = db.Column(db.Text, nullable=False)
+    pages = db.Column(db.Integer)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.public_id,
+            'filename': self.filename,
+            'pages': self.pages,
+            'characters': len(self.text or ''),
+            'created_at': self.created_at.isoformat() + 'Z',
+        }

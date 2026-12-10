@@ -12,9 +12,12 @@ import {
   FaArrowRight,
   FaHistory,
   FaFileDownload,
+  FaPaperclip,
+  FaTimes,
+  FaFileAlt,
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
-import { chatAPI } from '../../services/api';
+import { chatAPI, toolsAPI } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import ChatHistory from './ChatHistory';
 import ChatMessage from './ChatMessage';
@@ -41,6 +44,13 @@ const visibleStreamText = (raw) => {
   return text.replace(/\s+$/, '');
 };
 
+const DOC_PROMPTS = [
+  'Summarise this document',
+  'List all charges and fees',
+  'Important dates and deadlines',
+  'Anything I should be careful about?',
+];
+
 // Only the latest reply keeps its bank buttons and suggested questions
 const clearChips = (list) =>
   list.map((m) => (m.bankOptions || m.followUps?.length ? { ...m, bankOptions: null, followUps: [] } : m));
@@ -65,6 +75,10 @@ const ChatInterface = () => {
   const messagesRef = useRef(null);
   // Id of the message being read aloud
   const [speakingId, setSpeakingId] = useState(null);
+  // Uploaded document that questions are answered from
+  const [activeDoc, setActiveDoc] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef(null);
 
   // Stop reading aloud when leaving the chat page
   useEffect(() => () => stopSpeaking(), []);
@@ -93,6 +107,7 @@ const ChatInterface = () => {
   const startNewChat = () => {
     stopSpeaking();
     setSpeakingId(null);
+    setActiveDoc(null);
     setMessages([]);
     setPendingQuestion(null);
     setInputMessage('');
@@ -143,6 +158,7 @@ const ChatInterface = () => {
       const userMessage = {
         id: Date.now(),
         type: 'user',
+        attachment: activeDoc?.filename,
         content: message,
         timestamp: new Date(),
       };
@@ -157,6 +173,7 @@ const ChatInterface = () => {
       bank_name: bank,
       language,
       ...(coords ? { location: coords } : {}),
+      ...(activeDoc ? { document_id: activeDoc.id } : {}),
       // Typed reply to "which bank?" (e.g. "SBI"): lets the server answer the original question
       ...(echo && pendingQuestion ? { pending_question: pendingQuestion } : {}),
     };
@@ -200,6 +217,9 @@ const ChatInterface = () => {
         followUps: data.follow_ups || [],
         messageId: data.message_id || null,
         feedback: null,
+        tool: data.tool || null,
+        toolText: message,
+        bank: bank && bank !== 'All Banks (General)' ? bank : undefined,
         streaming: false,
         timestamp: new Date(),
       };
@@ -227,6 +247,7 @@ const ChatInterface = () => {
       if (started) {
         setMessages((prev) => prev.map((m) => (m.id === botId ? { ...m, streaming: false } : m)));
       }
+      if (activeDoc && error.response?.status === 404) setActiveDoc(null);
       toast.error(error.response?.status === 429
         ? (error.response.data?.error || 'Too many messages. Please wait a moment.')
         : started ? 'The answer was cut off. Please try again.' : 'Failed to send message');
@@ -260,6 +281,31 @@ const ChatInterface = () => {
     const ok = speak(message.content, { onEnd: () => setSpeakingId((id) => (id === message.id ? null : id)) });
     if (ok) setSpeakingId(message.id);
     else toast.info('Your device has no voice for this language. Try English, or install the language in your device settings.');
+  };
+
+  const handleFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('That file is over 5 MB. Please upload a smaller one.');
+      return;
+    }
+    setUploading(true);
+    try {
+      const response = await toolsAPI.uploadDocument(file);
+      setActiveDoc(response.data);
+      toast.success(`"${response.data.filename}" is ready. Ask anything about it.`);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not read that file.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const removeDoc = () => {
+    if (activeDoc) toolsAPI.deleteDocument(activeDoc.id).catch(() => {});
+    setActiveDoc(null);
   };
 
   const handleExport = () => {
@@ -487,16 +533,54 @@ const ChatInterface = () => {
       </div>
 
       <div className="chat-input-container">
+        <AnimatePresence>
+          {activeDoc && (
+            <motion.div
+              className="doc-bar"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+            >
+              <div className="doc-chip">
+                <FaFileAlt />
+                <span className="doc-name" title={activeDoc.filename}>{activeDoc.filename}</span>
+                {activeDoc.pages ? <span className="doc-meta">{activeDoc.pages} page{activeDoc.pages > 1 ? 's' : ''}</span> : null}
+                <button onClick={removeDoc} aria-label="Remove document" title="Remove document"><FaTimes /></button>
+              </div>
+              <div className="doc-prompts">
+                {DOC_PROMPTS.map((q) => (
+                  <button key={q} disabled={loading} onClick={() => handleSendMessage(q)}>{q}</button>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <div className="chat-input-wrapper">
           <textarea
             value={inputMessage}
             onChange={(e) => setInputMessage(e.target.value)}
             onKeyPress={handleKeyPress}
-            placeholder="Ask BankMitra anything…"
+            placeholder={activeDoc ? 'Ask about your document…' : 'Ask BankMitra anything…'}
             className="chat-input"
             rows="1"
           />
           <div className="input-actions">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.txt,application/pdf,text/plain"
+              onChange={handleFile}
+              hidden
+            />
+            <button
+              className={`attach-btn ${uploading ? 'busy' : ''}`}
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+              aria-label="Attach a PDF or text document"
+              title="Attach a bank statement, loan letter or policy (PDF, up to 5 MB)"
+            >
+              {uploading ? <span className="auth-spinner" /> : <FaPaperclip />}
+            </button>
             <VoiceInput onTranscript={handleVoiceInput} language={language} />
             <motion.button
               className="send-button"

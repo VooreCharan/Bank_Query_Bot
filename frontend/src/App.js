@@ -12,6 +12,7 @@ import 'react-toastify/dist/ReactToastify.css';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import ChatInterface from './components/Chat/ChatInterface';
 import LatestUpdates from './components/Updates/LatestUpdates';
+import ToolsPage from './components/Tools/ToolsPage';
 import Navbar from './components/Layout/Navbar';
 import AuthModal from './components/Auth/AuthModal';
 import './styles/App.css';
@@ -48,6 +49,7 @@ const AnimatedRoutes = () => {
     <AnimatePresence mode="wait">
       <Routes location={location} key={location.pathname}>
         <Route path="/chat" element={<Page><ChatInterface /></Page>} />
+        <Route path="/tools" element={<Page><ToolsPage /></Page>} />
         <Route path="/updates" element={<Page><LatestUpdates /></Page>} />
         <Route path="*" element={<Navigate to="/chat" replace />} />
       </Routes>

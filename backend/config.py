@@ -36,6 +36,7 @@ class Config:
     SECRET_KEY = os.getenv('SECRET_KEY', 'your-secret-key-change-in-production')
     SQLALCHEMY_DATABASE_URI = normalize_database_url(os.getenv('DATABASE_URL'))
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    MAX_CONTENT_LENGTH = 6 * 1024 * 1024  # uploads: 5 MB file + form overhead
     # Hosted Postgres drops idle connections: check each one before use
     SQLALCHEMY_ENGINE_OPTIONS = {'pool_pre_ping': True, 'pool_recycle': 280}
     

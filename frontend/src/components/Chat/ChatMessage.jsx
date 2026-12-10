@@ -5,8 +5,10 @@ import remarkGfm from 'remark-gfm';
 import {
   FaUser, FaRobot, FaExternalLinkAlt, FaArrowRight, FaVolumeUp, FaStop,
   FaRegThumbsUp, FaRegThumbsDown, FaThumbsUp, FaThumbsDown, FaRegCopy, FaCheck,
+  FaCalculator, FaBalanceScale, FaShieldAlt, FaPaperclip,
 } from 'react-icons/fa';
 import { format } from 'date-fns';
+import { useNavigate } from 'react-router-dom';
 import { speechSupported } from '../../utils/speech';
 
 // Models sometimes put HTML line breaks in answers; markdown can't show them.
@@ -37,9 +39,27 @@ const MARKDOWN_COMPONENTS = {
   ),
 };
 
+const TOOL_LINKS = {
+  emi: { label: 'Open EMI calculator', icon: <FaCalculator /> },
+  fd: { label: 'Open FD calculator', icon: <FaCalculator /> },
+  rd: { label: 'Open RD calculator', icon: <FaCalculator /> },
+  eligibility: { label: 'Check loan eligibility', icon: <FaCalculator /> },
+  compare: { label: 'Compare banks side by side', icon: <FaBalanceScale /> },
+  scam: { label: 'Check it in Scam checker', icon: <FaShieldAlt /> },
+};
+
 const ChatMessage = ({ message, onBankSelect, onSuggestion, onFeedback, speaking, onSpeak }) => {
   const isUser = message.type === 'user';
   const [copied, setCopied] = useState(false);
+  const navigate = useNavigate();
+  const toolLink = !isUser && !message.streaming && message.tool && TOOL_LINKS[message.tool.name];
+
+  const openTool = () => {
+    const { name, params = {} } = message.tool;
+    const query = new URLSearchParams({ tab: name });
+    Object.entries(params).forEach(([k, v]) => v && query.set(k, v));
+    navigate(`/tools?${query}`, { state: { text: name === 'scam' ? message.toolText : undefined, bank: message.bank } });
+  };
   // Actions only on finished answers (not while streaming, not on "which bank?" prompts)
   const showActions = !isUser && !message.streaming && !message.bankOptions && message.content;
 
@@ -76,7 +96,12 @@ const ChatMessage = ({ message, onBankSelect, onSuggestion, onFeedback, speaking
         </div>
         <div className="message-text">
           {isUser ? (
-            <p>{message.content}</p>
+            <>
+              {message.attachment && (
+                <span className="msg-attachment"><FaPaperclip /> {message.attachment}</span>
+              )}
+              <p>{message.content}</p>
+            </>
           ) : (
             <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
               {tidyMarkdown(message.content)}
@@ -84,6 +109,18 @@ const ChatMessage = ({ message, onBankSelect, onSuggestion, onFeedback, speaking
           )}
           {message.streaming && <span className="stream-cursor" aria-hidden="true" />}
         </div>
+        {toolLink && (
+          <motion.button
+            className="tool-link"
+            onClick={openTool}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            whileHover={{ y: -2 }}
+            whileTap={{ scale: 0.97 }}
+          >
+            {toolLink.icon} {toolLink.label} <FaArrowRight />
+          </motion.button>
+        )}
         {showActions && (
           <div className="message-actions">
             {speechSupported() && (

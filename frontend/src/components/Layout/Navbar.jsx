@@ -1,12 +1,13 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FaComments, FaNewspaper } from 'react-icons/fa';
+import { FaComments, FaNewspaper, FaCalculator } from 'react-icons/fa';
 import AccountMenu from './AccountMenu';
 import '../../styles/Layout.css';
 
 const LINKS = [
   { to: '/chat', label: 'Chat', icon: <FaComments /> },
+  { to: '/tools', label: 'Tools', icon: <FaCalculator /> },
   { to: '/updates', label: 'Updates', icon: <FaNewspaper /> },
 ];
 
