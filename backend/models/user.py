@@ -47,10 +47,14 @@ class ChatSession(db.Model):
     user_id = db.Column(db.String(50), db.ForeignKey('users.public_id'), nullable=False)
     bank_name = db.Column(db.String(100))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    title = db.Column(db.String(120))  # set when the user renames the chat
+    pinned = db.Column(db.Boolean, default=False)
     
     def to_dict(self):
         return {
             'session_id': self.session_id,
+            'title': self.title,
+            'pinned': bool(self.pinned),
             'user_id': self.user_id,
             'bank_name': self.bank_name,
             'created_at': self.created_at.isoformat()
@@ -68,6 +72,7 @@ class ChatMessage(db.Model):
     sources = db.Column(db.Text)  # JSON-encoded list
     bank_name = db.Column(db.String(100))
     created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    feedback = db.Column(db.SmallInteger)  # bot replies: 1 helpful, -1 not helpful
 
     def to_dict(self):
         import json
@@ -81,5 +86,6 @@ class ChatMessage(db.Model):
             'content': self.content,
             'sources': sources,
             'bank_name': self.bank_name,
+            'feedback': self.feedback,
             'created_at': self.created_at.isoformat() + 'Z',
         }

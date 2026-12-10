@@ -1,9 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { FaUser, FaRobot, FaExternalLinkAlt, FaArrowRight } from 'react-icons/fa';
+import {
+  FaUser, FaRobot, FaExternalLinkAlt, FaArrowRight, FaVolumeUp, FaStop,
+  FaRegThumbsUp, FaRegThumbsDown, FaThumbsUp, FaThumbsDown, FaRegCopy, FaCheck,
+} from 'react-icons/fa';
 import { format } from 'date-fns';
+import { speechSupported } from '../../utils/speech';
 
 // Models sometimes put HTML line breaks in answers; markdown can't show them.
 // Inside a table row they become "; " (a newline would break the table), elsewhere a newline.
@@ -33,8 +37,24 @@ const MARKDOWN_COMPONENTS = {
   ),
 };
 
-const ChatMessage = ({ message, onBankSelect, onSuggestion }) => {
+const ChatMessage = ({ message, onBankSelect, onSuggestion, onFeedback, speaking, onSpeak }) => {
   const isUser = message.type === 'user';
+  const [copied, setCopied] = useState(false);
+  // Actions only on finished answers (not while streaming, not on "which bank?" prompts)
+  const showActions = !isUser && !message.streaming && !message.bankOptions && message.content;
+
+  const copy = async () => {
+    try {
+      // Plain text with the original lines and numbers: no markdown symbols
+      await navigator.clipboard.writeText(message.content
+        .replace(/\*\*|__|`/g, '')
+        .replace(/^#{1,6}\s*/gm, '')
+        .replace(/^>\s*/gm, '')
+        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)'));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch (e) { /* clipboard blocked */ }
+  };
 
   return (
     <motion.div
@@ -49,7 +69,7 @@ const ChatMessage = ({ message, onBankSelect, onSuggestion }) => {
       </div>
       <div className="message-content">
         <div className="message-header">
-          <span className="message-sender">{isUser ? 'You' : 'Assistant'}</span>
+          <span className="message-sender">{isUser ? 'You' : 'BankMitra'}</span>
           <span className="message-time">
             {format(new Date(message.timestamp), 'HH:mm')}
           </span>
@@ -62,7 +82,47 @@ const ChatMessage = ({ message, onBankSelect, onSuggestion }) => {
               {tidyMarkdown(message.content)}
             </ReactMarkdown>
           )}
+          {message.streaming && <span className="stream-cursor" aria-hidden="true" />}
         </div>
+        {showActions && (
+          <div className="message-actions">
+            {speechSupported() && (
+              <button
+                className={`msg-action ${speaking ? 'active' : ''}`}
+                onClick={() => onSpeak?.(message)}
+                aria-label={speaking ? 'Stop reading' : 'Read aloud'}
+                title={speaking ? 'Stop reading' : 'Read aloud'}
+              >
+                {speaking ? <FaStop /> : <FaVolumeUp />}
+              </button>
+            )}
+            <button className="msg-action" onClick={copy} aria-label="Copy answer" title={copied ? 'Copied' : 'Copy'}>
+              {copied ? <FaCheck /> : <FaRegCopy />}
+            </button>
+            {message.messageId && (
+              <>
+                <button
+                  className={`msg-action ${message.feedback === 1 ? 'active good' : ''}`}
+                  onClick={() => onFeedback?.(message, message.feedback === 1 ? 0 : 1)}
+                  aria-label="Helpful"
+                  aria-pressed={message.feedback === 1}
+                  title="Helpful"
+                >
+                  {message.feedback === 1 ? <FaThumbsUp /> : <FaRegThumbsUp />}
+                </button>
+                <button
+                  className={`msg-action ${message.feedback === -1 ? 'active bad' : ''}`}
+                  onClick={() => onFeedback?.(message, message.feedback === -1 ? 0 : -1)}
+                  aria-label="Not helpful"
+                  aria-pressed={message.feedback === -1}
+                  title="Not helpful"
+                >
+                  {message.feedback === -1 ? <FaThumbsDown /> : <FaRegThumbsDown />}
+                </button>
+              </>
+            )}
+          </div>
+        )}
         {message.bankOptions && message.bankOptions.length > 0 && (
           <div className="bank-options">
             {message.bankOptions.map((bank) => (

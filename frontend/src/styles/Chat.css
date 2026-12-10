@@ -1366,3 +1366,178 @@
     padding: 12px;
   }
 }
+
+/* ============================================================
+   Chat tools: history pin/rename, answer actions, streaming, export
+   ============================================================ */
+/* Hidden buttons take no room, so chat names use the full width until hovered */
+.history-item-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.history-item:hover .history-item-actions,
+.history-item:focus-within .history-item-actions,
+.history-item.active .history-item-actions,
+.history-item-actions:has(.confirm) {
+  display: flex;
+}
+
+.history-item-actions .history-delete {
+  opacity: 1;
+}
+
+.history-action {
+  width: 28px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 9px;
+  background: none;
+  color: var(--muted);
+  font-size: 0.74rem;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.history-action:hover,
+.history-action:focus-visible {
+  color: var(--teal);
+  background: rgba(62, 230, 196, 0.12);
+}
+
+.history-action.on {
+  color: var(--gold);
+}
+
+.history-pin-mark {
+  color: var(--gold);
+  font-size: 0.68rem;
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+
+.history-item.editing {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(62, 230, 196, 0.45);
+}
+
+.history-rename {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(62, 230, 196, 0.45);
+  background: rgba(3, 6, 16, 0.5);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  outline: none;
+}
+
+.message-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.msg-action {
+  width: 32px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+}
+
+.msg-action:hover,
+.msg-action:focus-visible {
+  color: var(--teal);
+  border-color: rgba(62, 230, 196, 0.35);
+  background: rgba(62, 230, 196, 0.1);
+}
+
+.msg-action:active {
+  transform: scale(0.92);
+}
+
+.msg-action.active {
+  color: var(--teal);
+  border-color: rgba(62, 230, 196, 0.45);
+  background: rgba(62, 230, 196, 0.14);
+}
+
+.msg-action.active.bad {
+  color: var(--danger);
+  border-color: rgba(255, 107, 129, 0.45);
+  background: rgba(255, 107, 129, 0.12);
+}
+
+.stream-cursor {
+  display: inline-block;
+  width: 8px;
+  height: 1.05em;
+  margin-left: 3px;
+  vertical-align: text-bottom;
+  border-radius: 2px;
+  background: var(--teal);
+  animation: stream-blink 0.9s steps(2, start) infinite;
+}
+
+@keyframes stream-blink {
+  to { visibility: hidden; }
+}
+
+.export-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--teal);
+  font-size: 0.95rem;
+  cursor: pointer;
+  transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.2s ease;
+}
+
+.export-btn:hover:not(:disabled) {
+  background: var(--glass-hover);
+  border-color: rgba(62, 230, 196, 0.45);
+  box-shadow: var(--glow-teal);
+}
+
+.export-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+@media (max-width: 900px) {
+  .history-item-actions {
+    display: flex;
+  }
+}
+
+@media (max-width: 768px) {
+  .chat-actions {
+    grid-template-columns: auto 1fr auto auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stream-cursor {
+    animation: none;
+  }
+}

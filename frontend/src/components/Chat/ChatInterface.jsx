@@ -11,6 +11,7 @@ import {
   FaKey,
   FaArrowRight,
   FaHistory,
+  FaFileDownload,
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import { chatAPI } from '../../services/api';
@@ -21,12 +22,28 @@ import VoiceInput from './VoiceInput';
 import BankSelector from './BankSelector';
 import LocationSearch from './LocationSearch';
 import TiltCard from '../UI/TiltCard';
+import { speak, stopSpeaking } from '../../utils/speech';
+import { exportChatAsPdf } from '../../utils/exportChat';
 import '../../styles/Chat.css';
 
 // Chat ids are made in the browser; the server saves a chat on its first answered message
 const newChatId = () =>
   (window.crypto?.randomUUID ? window.crypto.randomUUID()
     : `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`);
+
+// While streaming, hide the trailing "FOLLOW_UPS: ..." line (it becomes the suggestion chips)
+const visibleStreamText = (raw) => {
+  let text = raw.split(/(?:^|\n)\s*\**FOLLOW[_ -]?UPS\**\s*:/i)[0];
+  const lastLine = text.slice(text.lastIndexOf('\n') + 1).replace(/^[\s*]+/, '');
+  if (lastLine && 'FOLLOW_UPS'.startsWith(lastLine.toUpperCase())) {
+    text = text.slice(0, text.length - lastLine.length);
+  }
+  return text.replace(/\s+$/, '');
+};
+
+// Only the latest reply keeps its bank buttons and suggested questions
+const clearChips = (list) =>
+  list.map((m) => (m.bankOptions || m.followUps?.length ? { ...m, bankOptions: null, followUps: [] } : m));
 
 const ChatInterface = () => {
   const { user } = useAuth();
@@ -45,6 +62,12 @@ const ChatInterface = () => {
   // Browser location, requested only when the user asks for nearby branches/ATMs
   const [userCoords, setUserCoords] = useState(null);
   const messagesEndRef = useRef(null);
+  const messagesRef = useRef(null);
+  // Id of the message being read aloud
+  const [speakingId, setSpeakingId] = useState(null);
+
+  // Stop reading aloud when leaving the chat page
+  useEffect(() => () => stopSpeaking(), []);
 
   // Signing in or out switches account: start from a fresh chat
   const accountId = user?.public_id;
@@ -68,6 +91,8 @@ const ChatInterface = () => {
   };
 
   const startNewChat = () => {
+    stopSpeaking();
+    setSpeakingId(null);
     setMessages([]);
     setPendingQuestion(null);
     setInputMessage('');
@@ -78,6 +103,8 @@ const ChatInterface = () => {
   const openChat = async (session) => {
     setHistoryOpen(false);
     if (session.session_id === sessionId && messages.length) return;
+    stopSpeaking();
+    setSpeakingId(null);
     setLoadingChat(true);
     try {
       const response = await chatAPI.getMessages(session.session_id);
@@ -90,6 +117,8 @@ const ChatInterface = () => {
           type: m.role === 'user' ? 'user' : 'bot',
           content: m.content,
           sources: m.sources,
+          messageId: m.role === 'user' ? null : m.id,
+          feedback: m.feedback,
           timestamp: new Date(m.created_at),
         }))
       );
@@ -122,55 +151,120 @@ const ChatInterface = () => {
     }
     setLoading(true);
 
+    const payload = {
+      message,
+      session_id: sessionId,
+      bank_name: bank,
+      language,
+      ...(coords ? { location: coords } : {}),
+      // Typed reply to "which bank?" (e.g. "SBI"): lets the server answer the original question
+      ...(echo && pendingQuestion ? { pending_question: pendingQuestion } : {}),
+    };
+    const botId = `b-${Date.now()}`;
+    let raw = '';
+    let started = false;
+
+    // Show the answer as it is written
+    const showPiece = (piece) => {
+      raw += piece;
+      const text = visibleStreamText(raw);
+      if (!started) {
+        if (!text.trim()) return;
+        started = true;
+        setMessages((prev) => [
+          ...clearChips(prev),
+          { id: botId, type: 'bot', content: text, streaming: true, timestamp: new Date() },
+        ]);
+      } else {
+        setMessages((prev) => prev.map((m) => (m.id === botId ? { ...m, content: text } : m)));
+      }
+    };
+
     try {
-      const response = await chatAPI.sendMessage({
-        message,
-        session_id: sessionId,
-        bank_name: bank,
-        language,
-        ...(coords ? { location: coords } : {}),
-        // Typed reply to "which bank?" (e.g. "SBI"): lets the server answer the original question
-        ...(echo && pendingQuestion ? { pending_question: pendingQuestion } : {}),
-      });
+      let data;
+      try {
+        data = await chatAPI.streamMessage(payload, { onDelta: showPiece });
+      } catch (err) {
+        // A real HTTP error, or the answer broke off midway: report it.
+        // Otherwise streaming isn't available here (old proxy/browser): ask the normal way.
+        if (err.response || started) throw err;
+        data = (await chatAPI.sendMessage(payload)).data;
+      }
 
       const botMessage = {
-        id: Date.now() + 1,
+        id: botId,
         type: 'bot',
-        content: response.data.response,
-        sources: response.data.sources,
-        bankOptions: response.data.needs_bank ? response.data.banks : null,
-        followUps: response.data.follow_ups || [],
+        content: data.response,
+        sources: data.sources,
+        bankOptions: data.needs_bank ? data.banks : null,
+        followUps: data.follow_ups || [],
+        messageId: data.message_id || null,
+        feedback: null,
+        streaming: false,
         timestamp: new Date(),
       };
 
-      // Only the latest reply keeps its bank buttons and suggested questions
-      setMessages((prev) => [
-        ...prev.map((m) => (m.bankOptions || m.followUps?.length ? { ...m, bankOptions: null, followUps: [] } : m)),
-        botMessage,
-      ]);
+      setMessages((prev) => (started
+        ? prev.map((m) => (m.id === botId ? botMessage : m))
+        : [...clearChips(prev), botMessage]));
       // The user named a bank in their message: switch the selector to it
-      if (response.data.detected_bank) {
-        setSelectedBank(response.data.detected_bank);
-        bank = response.data.detected_bank;
+      if (data.detected_bank) {
+        setSelectedBank(data.detected_bank);
+        bank = data.detected_bank;
       }
-      setPendingQuestion(response.data.needs_bank ? (response.data.pending_question || message) : null);
-      if (response.data.session_id) setSessionId(response.data.session_id);
+      setPendingQuestion(data.needs_bank ? (data.pending_question || message) : null);
+      if (data.session_id) setSessionId(data.session_id);
       // A saved exchange: refresh the history list
-      if (!response.data.needs_bank && !response.data.needs_location) {
+      if (!data.needs_bank && !data.needs_location) {
         setHistoryKey((k) => k + 1);
       }
 
       // Bot needs the user's location: ask the browser, then ask again with it
-      if (response.data.needs_location) {
+      if (data.needs_location) {
         requestLocationAndRetry(message, bank);
       }
     } catch (error) {
+      if (started) {
+        setMessages((prev) => prev.map((m) => (m.id === botId ? { ...m, streaming: false } : m)));
+      }
       toast.error(error.response?.status === 429
         ? (error.response.data?.error || 'Too many messages. Please wait a moment.')
-        : 'Failed to send message');
+        : started ? 'The answer was cut off. Please try again.' : 'Failed to send message');
       console.error('Error sending message:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleFeedback = async (message, value) => {
+    const previous = message.feedback ?? null;
+    const set = (feedback) => setMessages((prev) =>
+      prev.map((m) => (m.id === message.id ? { ...m, feedback } : m)));
+    set(value || null);
+    try {
+      await chatAPI.sendFeedback(message.messageId, value);
+      if (value === 1) toast.success('Thanks for the feedback!', { autoClose: 1500 });
+      if (value === -1) toast.info('Thanks. We\'ll use this to improve answers.', { autoClose: 2000 });
+    } catch (e) {
+      set(previous);
+      toast.error('Could not save your feedback');
+    }
+  };
+
+  const handleSpeak = (message) => {
+    if (speakingId === message.id) {
+      stopSpeaking();
+      setSpeakingId(null);
+      return;
+    }
+    const ok = speak(message.content, { onEnd: () => setSpeakingId((id) => (id === message.id ? null : id)) });
+    if (ok) setSpeakingId(message.id);
+    else toast.info('Your device has no voice for this language. Try English, or install the language in your device settings.');
+  };
+
+  const handleExport = () => {
+    if (!exportChatAsPdf(messagesRef.current, { bank: selectedBank })) {
+      toast.info('Nothing to export yet. Ask a question first.');
     }
   };
 
@@ -294,6 +388,17 @@ const ChatInterface = () => {
             <option value="mr">मराठी</option>
           </select>
           <motion.button
+            className="export-btn"
+            onClick={handleExport}
+            disabled={!messages.length}
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            title="Save this chat as PDF"
+            aria-label="Save this chat as PDF"
+          >
+            <FaFileDownload />
+          </motion.button>
+          <motion.button
             className="clear-chat-btn"
             onClick={startNewChat}
             whileHover={{ scale: 1.05 }}
@@ -305,7 +410,7 @@ const ChatInterface = () => {
         </div>
       </div>
 
-      <div className="chat-messages">
+      <div className="chat-messages" ref={messagesRef}>
         <AnimatePresence>
           {loadingChat && (
             <motion.div key="loading-chat" className="chat-loading"
@@ -359,11 +464,14 @@ const ChatInterface = () => {
               message={message}
               onBankSelect={handleBankChoice}
               onSuggestion={(q) => !loading && handleSendMessage(q)}
+              onFeedback={handleFeedback}
+              speaking={speakingId === message.id}
+              onSpeak={handleSpeak}
             />
           ))}
         </AnimatePresence>
 
-        {loading && (
+        {loading && !messages.some((m) => m.streaming) && (
           <motion.div
             className="typing-indicator"
             initial={{ opacity: 0, y: 10, rotateX: -30 }}

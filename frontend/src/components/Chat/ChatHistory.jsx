@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FaPlus, FaSearch, FaTrashAlt, FaCommentDots, FaTimes, FaHistory, FaCheck } from 'react-icons/fa';
+import {
+  FaPlus, FaSearch, FaTrashAlt, FaCommentDots, FaTimes, FaHistory, FaCheck, FaThumbtack, FaPen,
+} from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import { chatAPI } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -36,6 +38,14 @@ const ChatHistory = ({ activeId, refreshKey, onSelect, onNewChat, onDeleted, ope
   const [query, setQuery] = useState('');
   // Id awaiting a second click to confirm deletion
   const [confirmId, setConfirmId] = useState(null);
+  // Chat being renamed, and the name typed so far
+  const [editingId, setEditingId] = useState(null);
+  const [draft, setDraft] = useState('');
+  const editInput = useRef(null);
+
+  useEffect(() => {
+    if (editingId) editInput.current?.select();
+  }, [editingId]);
 
   const load = useCallback(async () => {
     try {
@@ -66,12 +76,53 @@ const ChatHistory = ({ activeId, refreshKey, onSelect, onNewChat, onDeleted, ope
       : sessions;
     const map = new Map();
     filtered.forEach((s) => {
-      const label = groupLabel(s.updated_at);
+      const label = s.pinned ? 'Pinned' : groupLabel(s.updated_at);
       if (!map.has(label)) map.set(label, []);
       map.get(label).push(s);
     });
     return [...map.entries()];
   }, [sessions, query]);
+
+  const patchSession = async (id, changes, errorText) => {
+    const previous = sessions;
+    setSessions((list) => {
+      const next = list.map((s) => (s.session_id === id ? { ...s, ...changes } : s));
+      // Pinned chats first, then most recent
+      return [...next].sort((a, b) => (b.pinned - a.pinned) || (new Date(b.updated_at) - new Date(a.updated_at)));
+    });
+    try {
+      const body = {};
+      if ('pinned' in changes) body.pinned = changes.pinned;
+      if ('title' in changes) body.title = changes.custom_title ? changes.title : '';
+      await chatAPI.updateSession(id, body);
+      if ('title' in changes && !changes.custom_title) load(); // get the automatic name back
+    } catch (err) {
+      setSessions(previous);
+      toast.error(errorText);
+    }
+  };
+
+  const togglePin = (e, s) => {
+    e.stopPropagation();
+    patchSession(s.session_id, { pinned: !s.pinned }, 'Could not pin that chat');
+  };
+
+  const startRename = (e, s) => {
+    e.stopPropagation();
+    setConfirmId(null);
+    setEditingId(s.session_id);
+    setDraft(s.title.replace(/…$/, ''));
+  };
+
+  const finishRename = (save) => {
+    const id = editingId;
+    if (!id) return;
+    setEditingId(null);
+    const current = sessions.find((s) => s.session_id === id);
+    const title = draft.replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!save || !current || title === current.title) return;
+    patchSession(id, { title, custom_title: Boolean(title) }, 'Could not rename that chat');
+  };
 
   const handleDelete = async (e, id) => {
     e.stopPropagation();
@@ -159,28 +210,70 @@ const ChatHistory = ({ activeId, refreshKey, onSelect, onNewChat, onDeleted, ope
                     initial={{ opacity: 0, x: -16 }}
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: -30, height: 0, marginBottom: 0 }}
-                    className={`history-item ${s.session_id === activeId ? 'active' : ''}`}
-                    onClick={() => onSelect(s)}
+                    className={`history-item ${s.session_id === activeId ? 'active' : ''} ${editingId === s.session_id ? 'editing' : ''}`}
+                    onClick={() => editingId !== s.session_id && onSelect(s)}
                     role="button"
                     tabIndex={0}
-                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onSelect(s)}
+                    onKeyDown={(e) => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && onSelect(s)}
                     title={s.title}
                   >
-                    <div className="history-item-text">
-                      <span className="history-item-title">{s.title}</span>
-                      <span className="history-item-meta">
-                        {s.bank_name && <span className="history-bank">{s.bank_name}</span>}
-                        <span>{timeLabel(s.updated_at)}</span>
-                      </span>
-                    </div>
-                    <button
-                      className={`history-delete ${confirmId === s.session_id ? 'confirm' : ''}`}
-                      onClick={(e) => handleDelete(e, s.session_id)}
-                      aria-label={confirmId === s.session_id ? 'Click again to delete' : 'Delete chat'}
-                      title={confirmId === s.session_id ? 'Click again to delete' : 'Delete chat'}
-                    >
-                      {confirmId === s.session_id ? <FaCheck /> : <FaTrashAlt />}
-                    </button>
+                    {editingId === s.session_id ? (
+                      <input
+                        ref={editInput}
+                        className="history-rename"
+                        value={draft}
+                        maxLength={80}
+                        onChange={(e) => setDraft(e.target.value)}
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => {
+                          e.stopPropagation();
+                          if (e.key === 'Enter') finishRename(true);
+                          if (e.key === 'Escape') finishRename(false);
+                        }}
+                        onBlur={() => finishRename(true)}
+                        aria-label="Chat name"
+                        placeholder="Chat name"
+                      />
+                    ) : (
+                      <div className="history-item-text">
+                        <span className="history-item-title">
+                          {s.pinned && <FaThumbtack className="history-pin-mark" aria-label="Pinned" />}
+                          {s.title}
+                        </span>
+                        <span className="history-item-meta">
+                          {s.bank_name && <span className="history-bank">{s.bank_name}</span>}
+                          <span>{timeLabel(s.updated_at)}</span>
+                        </span>
+                      </div>
+                    )}
+                    {editingId !== s.session_id && (
+                      <div className="history-item-actions">
+                        <button
+                          className={`history-action ${s.pinned ? 'on' : ''}`}
+                          onClick={(e) => togglePin(e, s)}
+                          aria-label={s.pinned ? 'Unpin chat' : 'Pin chat'}
+                          title={s.pinned ? 'Unpin' : 'Pin to top'}
+                        >
+                          <FaThumbtack />
+                        </button>
+                        <button
+                          className="history-action"
+                          onClick={(e) => startRename(e, s)}
+                          aria-label="Rename chat"
+                          title="Rename"
+                        >
+                          <FaPen />
+                        </button>
+                        <button
+                          className={`history-delete ${confirmId === s.session_id ? 'confirm' : ''}`}
+                          onClick={(e) => handleDelete(e, s.session_id)}
+                          aria-label={confirmId === s.session_id ? 'Click again to delete' : 'Delete chat'}
+                          title={confirmId === s.session_id ? 'Click again to delete' : 'Delete chat'}
+                        >
+                          {confirmId === s.session_id ? <FaCheck /> : <FaTrashAlt />}
+                        </button>
+                      </div>
+                    )}
                   </motion.div>
                 ))}
               </AnimatePresence>

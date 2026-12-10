@@ -19,7 +19,7 @@ def create_app():
     CORS(app, resources={
         r"/*": {
             "origins": "*",
-            "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+            "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
             "allow_headers": ["Content-Type", "Authorization"]
         }
     })
@@ -81,8 +81,35 @@ def protect_tables():
         print(f"[WARNING] Could not enable row level security: {e}")
 
 
+def add_missing_columns():
+    """Add columns that new versions of the models define to existing tables.
+
+    db.create_all() makes missing tables but never changes existing ones, so a
+    column added to a model (e.g. ChatSession.pinned) is added here with ALTER TABLE.
+    Only adds nullable columns; never drops or changes anything.
+    """
+    from sqlalchemy import inspect, text
+    inspector = inspect(db.engine)
+    dialect = db.engine.dialect
+    for table in db.metadata.sorted_tables:
+        if not inspector.has_table(table.name):
+            continue
+        existing = {c['name'] for c in inspector.get_columns(table.name)}
+        for column in table.columns:
+            if column.name in existing:
+                continue
+            col_type = column.type.compile(dialect=dialect)
+            try:
+                with db.engine.begin() as conn:
+                    conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {col_type}'))
+                print(f"✓ Added column {table.name}.{column.name}")
+            except Exception as e:
+                print(f"[WARNING] Could not add column {table.name}.{column.name}: {e}")
+
+
 with app.app_context():
     db.create_all()
+    add_missing_columns()
     protect_tables()
 
 if __name__ == "__main__":
