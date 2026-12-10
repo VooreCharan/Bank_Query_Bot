@@ -7,7 +7,7 @@ class BankingAIAgent:
     def __init__(self):
         try:
             self.client = Groq(api_key=Config.GROQ_API_KEY)
-            self.model_name = "llama-3.3-70b-versatile"
+            self.model_name = "openai/gpt-oss-120b"
 
             print("✓ Groq client initialized")
         except Exception as e:

@@ -169,7 +169,7 @@ const LocationSearch = ({ onClose, onLocationSelect }) => {
         if (response.data.count > 0) {
           toast.success(`Found ${response.data.count} nearby location${response.data.count > 1 ? 's' : ''}`);
         } else {
-          toast.info('No banks or ATMs found within 5km');
+          toast.info(response.data.error || 'No banks or ATMs found nearby');
         }
       } else {
         toast.warning(response.data.error || 'No results found nearby');
