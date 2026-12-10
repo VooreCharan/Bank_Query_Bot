@@ -382,7 +382,7 @@ const ChatInterface = () => {
             value={inputMessage}
             onChange={(e) => setInputMessage(e.target.value)}
             onKeyPress={handleKeyPress}
-            placeholder="Type your message or use voice input..."
+            placeholder="Ask BankMitra anything…"
             className="chat-input"
             rows="1"
           />
