@@ -568,3 +568,28 @@
   background: rgba(255, 255, 255, 0.3);
 }
 
+
+/* Bank choices shown when a question is asked before selecting a bank */
+.bank-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.bank-option-chip {
+  padding: 8px 14px;
+  background: white;
+  border: 2px solid var(--primary-color);
+  border-radius: 20px;
+  color: var(--primary-color);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.bank-option-chip:hover {
+  background: var(--primary-color);
+  color: white;
+}

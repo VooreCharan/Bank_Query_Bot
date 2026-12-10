@@ -1,19 +1,10 @@
 import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FaSignOutAlt, FaUser, FaComments, FaNewspaper } from 'react-icons/fa';
-import { useAuth } from '../../context/AuthContext';
+import { FaComments, FaNewspaper } from 'react-icons/fa';
 import '../../styles/Layout.css';
 
 const Navbar = () => {
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
-
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
-  };
-
   return (
     <motion.nav
       className="navbar"
@@ -33,20 +24,6 @@ const Navbar = () => {
           <Link to="/updates" className="nav-link">
             <FaNewspaper /> Updates
           </Link>
-        </div>
-
-        <div className="navbar-user">
-          <span className="user-info">
-            <FaUser /> {user?.username}
-          </span>
-          <motion.button
-            className="logout-btn"
-            onClick={handleLogout}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-          >
-            <FaSignOutAlt /> Logout
-          </motion.button>
         </div>
       </div>
     </motion.nav>

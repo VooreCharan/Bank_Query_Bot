@@ -17,6 +17,10 @@ const ChatInterface = () => {
   const [selectedBank, setSelectedBank] = useState('');
   const [language, setLanguage] = useState('en');
   const [showLocationSearch, setShowLocationSearch] = useState(false);
+  // Question asked before a bank was chosen; answered once one is picked
+  const [pendingQuestion, setPendingQuestion] = useState(null);
+  // Browser location, requested only when the user asks for nearby branches/ATMs
+  const [userCoords, setUserCoords] = useState(null);
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
@@ -40,26 +44,31 @@ const ChatInterface = () => {
     }
   };
 
-  const handleSendMessage = async (message = inputMessage) => {
+  const handleSendMessage = async (
+    message = inputMessage,
+    { bank = selectedBank, echo = true, coords = userCoords } = {}
+  ) => {
     if (!message.trim()) return;
 
-    const userMessage = {
-      id: Date.now(),
-      type: 'user',
-      content: message,
-      timestamp: new Date(),
-    };
-
-    setMessages((prev) => [...prev, userMessage]);
-    setInputMessage('');
+    if (echo) {
+      const userMessage = {
+        id: Date.now(),
+        type: 'user',
+        content: message,
+        timestamp: new Date(),
+      };
+      setMessages((prev) => [...prev, userMessage]);
+      setInputMessage('');
+    }
     setLoading(true);
 
     try {
       const response = await chatAPI.sendMessage({
         message,
         session_id: sessionId,
-        bank_name: selectedBank,
+        bank_name: bank,
         language,
+        ...(coords ? { location: coords } : {}),
       });
 
       const botMessage = {
@@ -67,22 +76,57 @@ const ChatInterface = () => {
         type: 'bot',
         content: response.data.response,
         sources: response.data.sources,
+        bankOptions: response.data.needs_bank ? response.data.banks : null,
         timestamp: new Date(),
       };
 
-      setMessages((prev) => [...prev, botMessage]);
+      // Only the latest "select a bank" prompt keeps its buttons
+      setMessages((prev) => [
+        ...prev.map((m) => (m.bankOptions ? { ...m, bankOptions: null } : m)),
+        botMessage,
+      ]);
+      setPendingQuestion(response.data.needs_bank ? message : null);
 
-      // Check if response needs location search
+      // Bot needs the user's location: ask the browser, then ask again with it
       if (response.data.needs_location) {
-        setTimeout(() => {
-          setShowLocationSearch(true);
-        }, 500);
+        requestLocationAndRetry(message, bank);
       }
     } catch (error) {
       toast.error('Failed to send message');
       console.error('Error sending message:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const requestLocationAndRetry = (question, bank) => {
+    if (!navigator.geolocation) {
+      toast.error('Location is not supported by your browser. Please type your area instead.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const coords = {
+          lat: position.coords.latitude,
+          lon: position.coords.longitude,
+        };
+        setUserCoords(coords);
+        handleSendMessage(question, { bank, echo: false, coords });
+      },
+      () => {
+        toast.info('Location access was not allowed. Tell me your area instead, e.g. "ATM near Abids, Hyderabad".');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 }
+    );
+  };
+
+  const handleBankChoice = (bank) => {
+    setSelectedBank(bank);
+    if (pendingQuestion && bank) {
+      const question = pendingQuestion;
+      setPendingQuestion(null);
+      setMessages((prev) => prev.map((m) => (m.bankOptions ? { ...m, bankOptions: null } : m)));
+      handleSendMessage(question, { bank, echo: false });
     }
   };
 
@@ -103,7 +147,7 @@ const ChatInterface = () => {
       `**Distance:** ${bank.distance_km} km away\n` +
       (bank.phone ? `**Phone:** ${bank.phone}\n` : '') +
       (bank.opening_hours ? `**Hours:** ${bank.opening_hours}\n` : '') +
-      `\n[View on Google Maps](https://www.google.com/maps/search/?api=1&query=${bank.lat},${bank.lon})`;
+      `\n[Get directions](${bank.maps_url})`;
 
     const botMessage = {
       id: Date.now(),
@@ -120,6 +164,7 @@ const ChatInterface = () => {
 
   const clearChat = () => {
     setMessages([]);
+    setPendingQuestion(null);
     initializeSession();
     toast.info('Chat cleared');
   };
@@ -137,7 +182,7 @@ const ChatInterface = () => {
       <div className="chat-header">
         <BankSelector
           selectedBank={selectedBank}
-          onBankSelect={setSelectedBank}
+          onBankSelect={handleBankChoice}
         />
         <div className="chat-actions">
           <motion.button
@@ -203,7 +248,11 @@ const ChatInterface = () => {
           )}
 
           {messages.map((message) => (
-            <ChatMessage key={message.id} message={message} />
+            <ChatMessage
+              key={message.id}
+              message={message}
+              onBankSelect={handleBankChoice}
+            />
           ))}
         </AnimatePresence>
 

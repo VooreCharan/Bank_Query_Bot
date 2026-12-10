@@ -24,6 +24,8 @@ class Config:
     # APIs
     SERPER_API_KEY = os.getenv('SERPER_API_KEY')
     JINA_API_KEY = os.getenv('JINA_API_KEY')
+    # Mappls (MapmyIndia) places search: optional, better bank/ATM coverage in India
+    MAPPLS_API_KEY = os.getenv('MAPPLS_API_KEY')
     
     # Vector DB
     EMBEDDING_DIMENSION = 768

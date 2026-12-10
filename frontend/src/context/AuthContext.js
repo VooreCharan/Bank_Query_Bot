@@ -1,78 +1,57 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
 import { authAPI } from '../services/api';
 
 const AuthContext = createContext(null);
 
+// There is no login: every visitor gets an anonymous guest account, created
+// automatically and kept in localStorage so chat history survives reloads.
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [token, setToken] = useState(localStorage.getItem('token'));
+  const [error, setError] = useState(null);
 
-  useEffect(() => {
-    if (token) {
-      fetchProfile();
-    } else {
-      setLoading(false);
-    }
-  }, [token]);
+  const startGuestSession = useCallback(async () => {
+    const response = await authAPI.guest();
+    localStorage.setItem('token', response.data.access_token);
+    setUser(response.data.user);
+  }, []);
 
-  const fetchProfile = async () => {
+  const initSession = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      const response = await authAPI.getProfile();
-      setUser(response.data.user);
-    } catch (error) {
-      console.error('Error fetching profile:', error);
-      logout();
+      if (localStorage.getItem('token')) {
+        try {
+          const response = await authAPI.getProfile();
+          setUser(response.data.user);
+          return;
+        } catch (err) {
+          // Expired or unknown token: fall through and start a fresh guest session
+          localStorage.removeItem('token');
+        }
+      }
+      await startGuestSession();
+    } catch (err) {
+      console.error('Error starting session:', err);
+      setError('Could not connect to the server. Please try again.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [startGuestSession]);
 
-  const login = async (email, password) => {
-    try {
-      const response = await authAPI.login({ email, password });
-      const { access_token, user } = response.data;
-      
-      localStorage.setItem('token', access_token);
-      setToken(access_token);
-      setUser(user);
-      
-      return { success: true };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.response?.data?.error || 'Login failed',
-      };
-    }
-  };
-
-  const register = async (username, email, password) => {
-    try {
-      await authAPI.register({ username, email, password });
-      return { success: true };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.response?.data?.error || 'Registration failed',
-      };
-    }
-  };
-
-  const logout = () => {
-    localStorage.removeItem('token');
-    setToken(null);
-    setUser(null);
-  };
+  useEffect(() => {
+    initSession();
+  }, [initSession]);
 
   const updateUser = async (data) => {
     try {
       const response = await authAPI.updateProfile(data);
       setUser(response.data.user);
       return { success: true };
-    } catch (error) {
+    } catch (err) {
       return {
         success: false,
-        error: error.response?.data?.error || 'Update failed',
+        error: err.response?.data?.error || 'Update failed',
       };
     }
   };
@@ -82,9 +61,8 @@ export const AuthProvider = ({ children }) => {
       value={{
         user,
         loading,
-        login,
-        register,
-        logout,
+        error,
+        retry: initSession,
         updateUser,
         isAuthenticated: !!user,
       }}

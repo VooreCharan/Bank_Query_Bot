@@ -1,7 +1,31 @@
+import re
 import requests
 import time
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Tuple
 import traceback
+from urllib.parse import quote_plus
+
+
+# How each supported bank appears in OpenStreetMap names/brands, plus names that
+# contain an alias but belong to a different bank (e.g. "State Bank of India"
+# contains "Bank of India").
+BANK_ALIASES = {
+    "State Bank of India (SBI)": (["State Bank of India", "SBI"], []),
+    "HDFC Bank": (["HDFC"], []),
+    "ICICI Bank": (["ICICI"], []),
+    "Axis Bank": (["Axis Bank"], []),
+    "Punjab National Bank (PNB)": (["Punjab National Bank", "PNB"], []),
+    "Bank of Baroda": (["Bank of Baroda"], []),
+    "Canara Bank": (["Canara"], []),
+    "Union Bank of India": (["Union Bank"], []),
+    "Bank of India": (["Bank of India"], ["state bank", "central bank", "union bank"]),
+    "IndusInd Bank": (["IndusInd"], []),
+    "Kotak Mahindra Bank": (["Kotak"], []),
+    "Yes Bank": (["Yes Bank"], []),
+    "IDBI Bank": (["IDBI"], []),
+    "Central Bank of India": (["Central Bank of India"], []),
+    "Indian Bank": (["Indian Bank"], ["south indian", "indian overseas"]),
+}
 
 
 class LocationService:
@@ -9,6 +33,9 @@ class LocationService:
         self.nominatim_url = "https://nominatim.openstreetmap.org/search"
         self.overpass_url = "https://overpass-api.de/api/interpreter"
         self.headers = {"User-Agent": "BankingChatbot/1.0"}
+        self.mappls_url = "https://search.mappls.com/search/places/nearby/json"
+        from config import Config
+        self.mappls_key = Config.MAPPLS_API_KEY
         print("✓ LocationService initialized")
     
     def geocode_location(self, location: str) -> Optional[Dict]:
@@ -74,6 +101,12 @@ class LocationService:
         """
         print(f"[BANKS] Searching near lat={lat}, lon={lon}, radius={radius}m")
 
+        if self.mappls_key:
+            places = self._search_mappls(lat, lon, min(radius, 10000))
+            results = self._finalize(places or [], lat, lon, radius)
+            if results:
+                return results[:limit]
+
         places = self._search_nominatim(lat, lon, radius)
         if places is None:
             print("[BANKS] Nominatim failed, falling back to Overpass")
@@ -81,23 +114,148 @@ class LocationService:
         if places is None:
             return None
 
-        # De-duplicate (same OSM object can match both queries), filter to radius, sort.
-        seen, results = set(), []
-        for p in places:
-            key = (round(p["lat"], 6), round(p["lon"], 6), p["type"])
-            if key in seen:
-                continue
-            seen.add(key)
-            p["distance_km"] = round(self._calculate_distance(lat, lon, p["lat"], p["lon"]), 2)
-            if p["distance_km"] <= radius / 1000:
-                results.append(p)
-
-        results.sort(key=lambda x: x["distance_km"])
+        results = self._finalize(places, lat, lon, radius)
         print(f"[BANKS] Returning {min(len(results), limit)} of {len(results)} results")
         return results[:limit]
 
-    def _search_nominatim(self, lat: float, lon: float, radius: int) -> Optional[List[Dict]]:
-        """Search banks and ATMs with Nominatim inside a bounding box around the point."""
+    def find_bank_locations(self, lat: float, lon: float, bank_name: Optional[str] = None,
+                            kind: Optional[str] = None, limit: int = 5) -> Tuple[Optional[List[Dict]], int]:
+        """Find the nearest branches/ATMs of one bank (or of any bank if bank_name is None).
+
+        kind: "BANK", "ATM" or None for both. Searches 3 km first, then 15 km.
+        Returns (results, radius_m); results is None if every source failed.
+        """
+        aliases, excludes = BANK_ALIASES.get(bank_name, ([bank_name], [])) if bank_name else (None, [])
+
+        def keep(p):
+            return (not kind or p["type"] == kind) and (not aliases or self._matches_bank(p, aliases, excludes))
+
+        # Mappls has much better coverage in India (small towns included); use it when configured.
+        if self.mappls_key:
+            radius = 10000  # Mappls maximum
+            places = self._search_mappls(lat, lon, radius, queries=aliases or None, kind=kind)
+            if places:
+                results = self._finalize([p for p in places if keep(p)], lat, lon, radius)
+                print(f"[BANKS] Mappls {bank_name or 'any bank'} {kind or 'BANK+ATM'}: {len(results)} within {radius}m")
+                if results:
+                    return results[:limit], radius
+
+        results, radius = [], 3000
+        for radius in (3000, 15000):
+            places = self._search_nominatim(lat, lon, radius, queries=aliases or ("bank", "atm"))
+            if places is None:
+                places = self._search_overpass(lat, lon, radius)
+            if places is None:
+                return None, radius
+
+            results = self._finalize([p for p in places if keep(p)], lat, lon, radius)
+            print(f"[BANKS] {bank_name or 'any bank'} {kind or 'BANK+ATM'}: {len(results)} within {radius}m")
+            if len(results) >= limit or radius == 15000:
+                break
+            time.sleep(1)  # Nominatim usage policy
+        return results[:limit], radius
+
+    @staticmethod
+    def _maps_url(place: Dict) -> str:
+        """Directions link: coordinates if known, else the Mappls place page, else a name search."""
+        if place.get("lat") is not None and place.get("lon") is not None:
+            return f"https://www.google.com/maps/dir/?api=1&destination={place['lat']},{place['lon']}"
+        if place.get("place_id"):
+            return f"https://mappls.com/{place['place_id']}"
+        query = quote_plus(f"{place.get('name', '')} {place.get('address', '')}")
+        return f"https://www.google.com/maps/search/?api=1&query={query}"
+
+    @staticmethod
+    def _matches_bank(place: Dict, aliases: List[str], excludes: List[str]) -> bool:
+        text = " ".join(str(place.get(k) or "") for k in ("name", "brand", "operator")).lower()
+        if any(e in text for e in excludes):
+            return False
+        return any(re.search(rf"\b{re.escape(a.lower())}\b", text) for a in aliases)
+
+    def _finalize(self, places: List[Dict], lat: float, lon: float, radius: int) -> List[Dict]:
+        """De-duplicate, add distance, keep those within radius, sort nearest first."""
+        seen, results = set(), []
+        for p in places:
+            key = (p.get("place_id") or (round(p["lat"], 6), round(p["lon"], 6)), p["type"])
+            if key in seen:
+                continue
+            seen.add(key)
+            if p.get("lat") is not None and p.get("lon") is not None:
+                p["distance_km"] = round(self._calculate_distance(lat, lon, p["lat"], p["lon"]), 2)
+            if p.get("distance_km") is not None and p["distance_km"] <= radius / 1000:
+                p["maps_url"] = self._maps_url(p)
+                results.append(p)
+        results.sort(key=lambda x: x["distance_km"])
+        return results
+
+    def _search_mappls(self, lat: float, lon: float, radius: int,
+                       queries: Optional[List[str]] = None, kind: Optional[str] = None) -> Optional[List[Dict]]:
+        """Nearby search with Mappls (MapmyIndia). Returns None on failure.
+
+        queries: bank names to search for; None means any bank (ATM category FINATM and "bank").
+        """
+        if not queries:
+            queries = {"ATM": ["FINATM"], "BANK": ["bank"]}.get(kind, ["FINATM", "bank"])
+        places = []
+        try:
+            for term in queries:
+                for page in (1,):  # results are distance-sorted; one page is enough
+                    response = requests.get(
+                        self.mappls_url,
+                        params={
+                            "keywords": term,
+                            "refLocation": f"{lat},{lon}",
+                            "radius": radius,
+                            "region": "IND",
+                            "sortBy": "dist:asc",
+                            "page": page,
+                            "access_token": self.mappls_key,
+                        },
+                        headers=self.headers,
+                        timeout=15,
+                    )
+                    print(f"[BANKS] Mappls '{term}' page {page} status: {response.status_code}")
+                    if response.status_code == 204:  # no results
+                        break
+                    if response.status_code != 200:
+                        print(f"[BANKS] Mappls response: {response.text[:200]}")
+                        return None
+                    data = response.json()
+                    for item in data.get("suggestedLocations") or []:
+                        name = item.get("placeName") or "Unnamed Facility"
+                        codes = [str(k).upper() for k in (item.get("keywords") or [])]
+                        is_atm = "FINATM" in codes or re.search(r"\batm\b", name, re.I)
+                        item_lat = item.get("latitude") or item.get("lat")
+                        item_lon = item.get("longitude") or item.get("lng") or item.get("lon")
+                        distance = item.get("distance")
+                        places.append({
+                            "name": name,
+                            "type": "ATM" if is_atm else "BANK",
+                            "brand": "",
+                            "operator": "",
+                            "place_id": item.get("eLoc") or item.get("mapplsPin"),
+                            "lat": float(item_lat) if item_lat is not None else None,
+                            "lon": float(item_lon) if item_lon is not None else None,
+                            "distance_km": round(float(distance) / 1000, 2) if distance is not None else None,
+                            "address": item.get("placeAddress") or "Address not available",
+                            "phone": item.get("mobileNo") or item.get("landlineNo") or "",
+                            "opening_hours": item.get("hourOfOperation") or "",
+                        })
+                    if page >= ((data.get("pageInfo") or {}).get("totalPages") or 1):
+                        break
+            print(f"[BANKS] Mappls found {len(places)} places")
+            return places
+        except Exception as e:
+            print(f"[BANKS] Mappls error: {e}")
+            return None
+
+    def _search_nominatim(self, lat: float, lon: float, radius: int,
+                          queries=("bank", "atm")) -> Optional[List[Dict]]:
+        """Search banks and ATMs with Nominatim inside a bounding box around the point.
+
+        queries are free-text terms ("bank", "atm", or a bank's name); only
+        results that are amenity=bank/atm are kept.
+        """
         from math import cos, radians
 
         dlat = radius / 111_000
@@ -106,13 +264,13 @@ class LocationService:
 
         places = []
         try:
-            for i, amenity in enumerate(("bank", "atm")):
+            for i, term in enumerate(queries):
                 if i:
                     time.sleep(1)  # Nominatim usage policy: max 1 request/second
                 response = requests.get(
                     self.nominatim_url,
                     params={
-                        "q": amenity,
+                        "q": term,
                         "format": "jsonv2",
                         "viewbox": viewbox,
                         "bounded": 1,
@@ -123,7 +281,7 @@ class LocationService:
                     headers=self.headers,
                     timeout=15,
                 )
-                print(f"[BANKS] Nominatim '{amenity}' status: {response.status_code}")
+                print(f"[BANKS] Nominatim '{term}' status: {response.status_code}")
                 if response.status_code != 200:
                     return None
 
@@ -135,6 +293,7 @@ class LocationService:
                         "name": item.get("name") or "Unnamed Facility",
                         "type": item["type"].upper(),
                         "brand": extra.get("brand", ""),
+                        "operator": extra.get("operator", ""),
                         "lat": float(item["lat"]),
                         "lon": float(item["lon"]),
                         "address": self._format_nominatim_address(item),
@@ -202,6 +361,7 @@ class LocationService:
                     "name": tags.get("name", "Unnamed Facility"),
                     "type": tags.get("amenity", "unknown").upper(),
                     "brand": tags.get("brand", ""),
+                    "operator": tags.get("operator", ""),
                     "lat": element["lat"],
                     "lon": element["lon"],
                     "address": self._format_address(tags),

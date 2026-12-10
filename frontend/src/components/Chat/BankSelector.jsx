@@ -2,12 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { FaUniversity } from 'react-icons/fa';
 import { chatAPI } from '../../services/api';
-import { useAuth } from '../../context/AuthContext';
+
+export const GENERAL_BANK = 'All Banks (General)';
 
 const BankSelector = ({ selectedBank, onBankSelect }) => {
   const [banks, setBanks] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
-  const { updateUser } = useAuth();
 
   useEffect(() => {
     fetchBanks();
@@ -22,10 +22,9 @@ const BankSelector = ({ selectedBank, onBankSelect }) => {
     }
   };
 
-  const handleBankSelect = async (bank) => {
+  const handleBankSelect = (bank) => {
     onBankSelect(bank);
     setIsOpen(false);
-    await updateUser({ selected_bank: bank });
   };
 
   return (
@@ -49,7 +48,7 @@ const BankSelector = ({ selectedBank, onBankSelect }) => {
           <div className="bank-list">
             <button
               className="bank-option"
-              onClick={() => handleBankSelect('')}
+              onClick={() => handleBankSelect(GENERAL_BANK)}
             >
               All Banks (General)
             </button>
