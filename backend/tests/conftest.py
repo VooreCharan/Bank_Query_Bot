@@ -41,6 +41,13 @@ class FakeAgent:
             'follow_ups': ['What next?'],
         }
 
+    def stream_query(self, query, bank_name=None, language='en', history=None, user_name=None):
+        self.calls.append({'query': query, 'bank_name': bank_name, 'stream': True})
+        for piece in ('Answer ', 'about ', bank_name or 'all banks'):
+            yield 'delta', piece
+        yield 'done', {'answer': f"Answer about {bank_name or 'all banks'}", 'sources': [],
+                       'language': language, 'needs_location': False, 'follow_ups': ['What next?']}
+
 
 @pytest.fixture(autouse=True)
 def _isolate(monkeypatch):

@@ -42,8 +42,72 @@ export const authAPI = {
   updateProfile: (data) => api.put('/auth/profile', data),
 };
 
+/**
+ * Send a chat message and receive the reply as it is written (Server-Sent Events).
+ * onDelta(text) gets each new piece; resolves with the final payload (same as /chat).
+ * Errors look like axios errors ({ response: { status, data } }) so callers handle both alike.
+ */
+const streamMessage = async (data, { onDelta, signal } = {}) => {
+  const token = localStorage.getItem('token');
+  const res = await fetch(`${API_BASE_URL}/chat/stream`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(data),
+    signal,
+  });
+
+  if (!res.ok || !res.body) {
+    let body = {};
+    try { body = await res.json(); } catch (e) { /* not JSON */ }
+    if (res.status === 401) {
+      localStorage.removeItem('token');
+      window.location.reload();
+    }
+    const error = new Error(body.error || `Request failed (${res.status})`);
+    error.response = { status: res.status, data: body };
+    throw error;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let final = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let end;
+    while ((end = buffer.indexOf('\n\n')) !== -1) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      let event = 'message';
+      let payload = '';
+      block.split('\n').forEach((line) => {
+        if (line.startsWith('event:')) event = line.slice(6).trim();
+        else if (line.startsWith('data:')) payload += line.slice(5).trim();
+      });
+      if (!payload) continue;
+      const parsed = JSON.parse(payload);
+      if (event === 'delta') onDelta?.(parsed.text);
+      else if (event === 'done') final = parsed;
+    }
+  }
+  if (!final) {
+    const error = new Error('The reply was interrupted');
+    error.partial = true;
+    throw error;
+  }
+  return final;
+};
+
 export const chatAPI = {
   sendMessage: (data) => api.post('/chat', data),
+  streamMessage,
+  updateSession: (sessionId, data) => api.patch(`/chat/sessions/${encodeURIComponent(sessionId)}`, data),
+  sendFeedback: (messageId, value) => api.post(`/chat/messages/${messageId}/feedback`, { value }),
   getSessions: () => api.get('/chat/sessions'),
   getMessages: (sessionId) => api.get(`/chat/sessions/${encodeURIComponent(sessionId)}/messages`),
   deleteSession: (sessionId) => api.delete(`/chat/sessions/${encodeURIComponent(sessionId)}`),
