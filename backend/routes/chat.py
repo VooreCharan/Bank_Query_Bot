@@ -9,6 +9,7 @@ from models.user import db, User, ChatSession, ChatMessage
 from sqlalchemy import func
 import json
 import uuid
+from utils.rate_limit import rate_limit
 
 chat_bp = Blueprint('chat', __name__)
 
@@ -65,6 +66,7 @@ def _owned_session(user_id, session_id):
 
 @chat_bp.route('/chat', methods=['POST'])
 @jwt_required()
+@rate_limit('chat', [(20, 60), (300, 86400)])
 def chat():
     """Process chat message"""
     try:
@@ -309,6 +311,7 @@ def get_banks():
 
 @chat_bp.route('/search-locations', methods=['POST'])
 @jwt_required()
+@rate_limit('locations', [(30, 60), (500, 86400)])
 def search_locations():
     """Search for bank branches and ATMs"""
     try:

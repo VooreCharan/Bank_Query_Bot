@@ -2,6 +2,7 @@ from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from services.location_service import LocationService
 import traceback
+from utils.rate_limit import rate_limit
 
 location_bp = Blueprint('location', __name__)
 location_service = LocationService()
@@ -10,6 +11,7 @@ print("✓ Location blueprint created")
 
 @location_bp.route('/location/search', methods=['POST', 'OPTIONS'])
 @jwt_required(optional=True)  # Make JWT optional for debugging
+@rate_limit('locations', [(30, 60), (500, 86400)])
 def search_banks_atms():
     """Search for banks and ATMs by location"""
     
@@ -65,6 +67,7 @@ def search_banks_atms():
 
 @location_bp.route('/location/geocode', methods=['POST', 'OPTIONS'])
 @jwt_required(optional=True)
+@rate_limit('geocode', [(30, 60), (500, 86400)])
 def geocode():
     """Convert location to coordinates"""
     

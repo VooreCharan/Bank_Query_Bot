@@ -1,5 +1,6 @@
 from groq import Groq
 from services.search_service import SearchService
+from services.bank_directory import facts_for_query
 from config import Config
 import re
 
@@ -98,6 +99,10 @@ class BankingAIAgent:
                     context += f"\n{idx}. {result.get('title', '')}"
                     context += f"\n   {result.get('snippet', '')}"
 
+            verified = facts_for_query(query, bank_name)
+            if verified:
+                context = f"\nVERIFIED CONTACTS (from the banks' official websites):\n{verified}\n" + context
+
             recent = "\n".join(
                 f"{'User' if m['role'] == 'user' else 'Assistant'}: {m['content'][:600]}"
                 for m in (history or [])[-6:]
@@ -127,6 +132,7 @@ How to answer:
   * End with one "> 💡 **Tip:** ..." line when there is a useful safety or money tip.
   * Keep the whole answer under about 180 words unless the user asks for detail.
 - If the question is ambiguous, give the most likely answer and ask one short clarifying question at the end.
+- Phone numbers: give ONLY numbers listed under VERIFIED CONTACTS, copied exactly. Never take phone numbers from web results or memory, and never invent one. If the user needs a line that isn't listed (e.g. NRI or a specific product), give the bank's main listed helpline and official website instead. Don't state call hours or charges unless they're listed.
 - Never ask for or accept passwords, OTPs, PINs, CVV or full card numbers; warn the user if they share them.
 - Reply in {lang}.
 
