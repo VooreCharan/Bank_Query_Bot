@@ -255,7 +255,7 @@ const LocationSearch = ({ onClose, onLocationSelect }) => {
             <AnimatePresence>
               {results.map((bank, index) => (
                 <motion.div
-                  key={`${bank.lat}-${bank.lon}-${index}`}
+                  key={`${bank.name}-${bank.distance_km}-${index}`}
                   className="location-card"
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -282,7 +282,7 @@ const LocationSearch = ({ onClose, onLocationSelect }) => {
                     )}
                   </div>
                   <a
-                    href={`https://www.google.com/maps/search/?api=1&query=${bank.lat},${bank.lon}`}
+                    href={bank.maps_url}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="map-link"

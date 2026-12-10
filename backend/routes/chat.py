@@ -2,12 +2,18 @@ from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from services.ai_agent import BankingAIAgent
 from services.banking_data_service import BankingDataService
+from services.location_service import LocationService
+from services.nearby_answer import is_location_query, answer_location_query
 from models.user import db, User, ChatSession
 import uuid
 
 chat_bp = Blueprint('chat', __name__)
+
+# Explicit "no specific bank" choice; sent by the frontend as the bank name.
+GENERAL_BANK = 'All Banks (General)'
 ai_agent = BankingAIAgent()
 banking_service = BankingDataService()
+location_service = LocationService()
 
 @chat_bp.route('/chat', methods=['POST'])
 @jwt_required()
@@ -25,17 +31,40 @@ def chat():
         if not query:
             return jsonify({'error': 'Message is required'}), 400
         
-        # Get user's selected bank if not provided
+        # No bank chosen: ask the user to pick one instead of guessing.
         if not bank_name:
-            user = User.query.filter_by(public_id=user_id).first()
-            bank_name = user.selected_bank if user else None
+            return jsonify({
+                'session_id': session_id,
+                'response': "Please select a bank first so I can give you the right answer. "
+                            "Choose one below and I'll answer your question.",
+                'sources': [],
+                'language': language,
+                'needs_bank': True,
+                'banks': [GENERAL_BANK] + banking_service.get_banks_list()
+            }), 200
+
+        # "ATM / branch near me": answer with real nearby locations, not the LLM
+        if is_location_query(query):
+            result = answer_location_query(
+                location_service,
+                query,
+                bank_name=None if bank_name == GENERAL_BANK else bank_name,
+                coords=data.get('location'),
+            )
+            return jsonify({
+                'session_id': session_id,
+                'response': result['answer'],
+                'sources': [],
+                'language': language,
+                'needs_location': result['needs_location'],
+            }), 200
         
         # Process query with AI agent
         response = ai_agent.process_query(
             user_id=user_id,
             session_id=session_id,
             query=query,
-            bank_name=bank_name,
+            bank_name=None if bank_name == GENERAL_BANK else bank_name,
             language=language
         )
         

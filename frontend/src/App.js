@@ -8,27 +8,32 @@ import {
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import Login from './components/Auth/Login';
-import Register from './components/Auth/Register';
 import ChatInterface from './components/Chat/ChatInterface';
 import LatestUpdates from './components/Updates/LatestUpdates';
 import Navbar from './components/Layout/Navbar';
 import './styles/App.css';
 
-const PrivateRoute = ({ children }) => {
-  const { isAuthenticated, loading } = useAuth();
+const AppLayout = ({ children }) => {
+  const { isAuthenticated, loading, error, retry } = useAuth();
 
   if (loading) {
     return <div className="loading-screen">Loading...</div>;
   }
 
-  return isAuthenticated ? (
+  if (!isAuthenticated) {
+    return (
+      <div className="loading-screen">
+        <p>{error || 'Something went wrong.'}</p>
+        <button onClick={retry}>Retry</button>
+      </div>
+    );
+  }
+
+  return (
     <>
       <Navbar />
       {children}
     </>
-  ) : (
-    <Navigate to="/login" />
   );
 };
 
@@ -38,25 +43,23 @@ function App() {
       <Router>
         <div className="app">
           <Routes>
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<Register />} />
             <Route
               path="/chat"
               element={
-                <PrivateRoute>
+                <AppLayout>
                   <ChatInterface />
-                </PrivateRoute>
+                </AppLayout>
               }
             />
             <Route
               path="/updates"
               element={
-                <PrivateRoute>
+                <AppLayout>
                   <LatestUpdates />
-                </PrivateRoute>
+                </AppLayout>
               }
             />
-            <Route path="/" element={<Navigate to="/chat" />} />
+            <Route path="*" element={<Navigate to="/chat" replace />} />
           </Routes>
           <ToastContainer
             position="top-right"

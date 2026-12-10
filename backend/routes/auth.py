@@ -2,75 +2,34 @@ from flask import Blueprint, request, jsonify
 from flask_jwt_extended import create_access_token, jwt_required, get_jwt_identity
 from models.user import db, User
 from datetime import timedelta
+import secrets
+import uuid
 
 auth_bp = Blueprint('auth', __name__)
 
-@auth_bp.route('/register', methods=['POST'])
-def register():
-    """Register a new user"""
+@auth_bp.route('/guest', methods=['POST'])
+def guest():
+    """Create an anonymous guest user and return a JWT (no login required)."""
     try:
-        data = request.get_json()
-        
-        username = data.get('username')
-        email = data.get('email')
-        password = data.get('password')
-        
-        if not username or not email or not password:
-            return jsonify({'error': 'Missing required fields'}), 400
-        
-        # Check if user exists
-        if User.query.filter_by(email=email).first():
-            return jsonify({'error': 'Email already registered'}), 400
-        
-        if User.query.filter_by(username=username).first():
-            return jsonify({'error': 'Username already taken'}), 400
-        
-        # Create new user
-        user = User(username=username, email=email)
-        user.set_password(password)
-        
+        guest_id = uuid.uuid4().hex
+        user = User(username=f"guest-{guest_id[:12]}", email=f"{guest_id}@guest.local")
+        user.set_password(secrets.token_urlsafe(32))
+
         db.session.add(user)
         db.session.commit()
-        
-        return jsonify({
-            'message': 'User registered successfully',
-            'user': user.to_dict()
-        }), 201
-        
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'error': str(e)}), 500
 
-@auth_bp.route('/login', methods=['POST'])
-def login():
-    """Login user and return JWT token"""
-    try:
-        data = request.get_json()
-        
-        email = data.get('email')
-        password = data.get('password')
-        
-        if not email or not password:
-            return jsonify({'error': 'Missing credentials'}), 400
-        
-        user = User.query.filter_by(email=email).first()
-        
-        if not user or not user.check_password(password):
-            return jsonify({'error': 'Invalid credentials'}), 401
-        
-        # Create access token
         access_token = create_access_token(
             identity=user.public_id,
-            expires_delta=timedelta(days=1)
+            expires_delta=timedelta(days=365)
         )
-        
+
         return jsonify({
-            'message': 'Login successful',
             'access_token': access_token,
             'user': user.to_dict()
-        }), 200
-        
+        }), 201
+
     except Exception as e:
+        db.session.rollback()
         return jsonify({'error': str(e)}), 500
 
 @auth_bp.route('/profile', methods=['GET'])

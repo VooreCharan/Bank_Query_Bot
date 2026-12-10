@@ -29,18 +29,6 @@ class BankingAIAgent:
         text = "\n".join(line.rstrip() for line in text.split("\n"))
         return text.strip()
 
-    def detect_location_query(self, query):
-        location_keywords = [
-            "near me", "nearby", "close to me", "closest",
-            "find bank", "find atm", "find branch",
-            "locate bank", "locate atm", "locate branch",
-            "bank location", "atm location", "branch location",
-            "where is", "where can i find",
-            "around me", "in my area",
-        ]
-        q = query.lower()
-        return any(k in q for k in location_keywords)
-
     def _generate(self, prompt: str) -> str:
         """Call Groq chat completion API with a simple helper."""
         if not self.client or not self.model_name:
@@ -72,22 +60,6 @@ class BankingAIAgent:
                     "sources": [],
                     "language": "en",
                     "needs_location": False,
-                }
-
-            if self.detect_location_query(query):
-                return {
-                    "answer": (
-                        "I can help you find nearby banks and ATMs!\n\n"
-                        "Please click the 'Find Locations' button in the chat header, then:\n"
-                        "1. Enter your city, area, or address\n"
-                        "2. Or click 'Use Current Location' to detect your position\n"
-                        "3. View nearby banks and ATMs with distances and directions\n\n"
-                        "You can also tell me your specific location "
-                        "(e.g., 'Mumbai, Andheri' or 'Bangalore, MG Road')."
-                    ),
-                    "sources": [],
-                    "language": language,
-                    "needs_location": True,
                 }
 
             search_results = []

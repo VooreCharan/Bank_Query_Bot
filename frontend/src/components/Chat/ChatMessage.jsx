@@ -4,7 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import { FaUser, FaRobot, FaExternalLinkAlt } from 'react-icons/fa';
 import { format } from 'date-fns';
 
-const ChatMessage = ({ message }) => {
+const ChatMessage = ({ message, onBankSelect }) => {
   const isUser = message.type === 'user';
 
   return (
@@ -28,9 +28,34 @@ const ChatMessage = ({ message }) => {
           {isUser ? (
             <p>{message.content}</p>
           ) : (
-            <ReactMarkdown>{message.content}</ReactMarkdown>
+            <ReactMarkdown
+              components={{
+                a: ({ node, children, ...props }) => (
+                  <a {...props} target="_blank" rel="noopener noreferrer">
+                    {children}
+                  </a>
+                ),
+              }}
+            >
+              {message.content}
+            </ReactMarkdown>
           )}
         </div>
+        {message.bankOptions && message.bankOptions.length > 0 && (
+          <div className="bank-options">
+            {message.bankOptions.map((bank) => (
+              <motion.button
+                key={bank}
+                className="bank-option-chip"
+                onClick={() => onBankSelect && onBankSelect(bank)}
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
+              >
+                {bank}
+              </motion.button>
+            ))}
+          </div>
+        )}
         {message.sources && message.sources.length > 0 && (
           <div className="message-sources">
             <p className="sources-title">Sources:</p>
