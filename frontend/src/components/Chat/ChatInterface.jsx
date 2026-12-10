@@ -1,19 +1,42 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FaPaperPlane, FaTrash, FaMapMarkerAlt } from 'react-icons/fa';
+import {
+  FaPaperPlane,
+  FaPlus,
+  FaMapMarkerAlt,
+  FaWallet,
+  FaPiggyBank,
+  FaMapMarkedAlt,
+  FaHandHoldingUsd,
+  FaKey,
+  FaArrowRight,
+  FaHistory,
+} from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import { chatAPI } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
+import ChatHistory from './ChatHistory';
 import ChatMessage from './ChatMessage';
 import VoiceInput from './VoiceInput';
 import BankSelector from './BankSelector';
 import LocationSearch from './LocationSearch';
+import TiltCard from '../UI/TiltCard';
 import '../../styles/Chat.css';
 
+// Chat ids are made in the browser; the server saves a chat on its first answered message
+const newChatId = () =>
+  (window.crypto?.randomUUID ? window.crypto.randomUUID()
+    : `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`);
+
 const ChatInterface = () => {
+  const { user } = useAuth();
   const [messages, setMessages] = useState([]);
   const [inputMessage, setInputMessage] = useState('');
   const [loading, setLoading] = useState(false);
-  const [sessionId, setSessionId] = useState(null);
+  const [sessionId, setSessionId] = useState(newChatId);
+  const [historyKey, setHistoryKey] = useState(0);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [loadingChat, setLoadingChat] = useState(false);
   const [selectedBank, setSelectedBank] = useState('');
   const [language, setLanguage] = useState('en');
   const [showLocationSearch, setShowLocationSearch] = useState(false);
@@ -23,25 +46,62 @@ const ChatInterface = () => {
   const [userCoords, setUserCoords] = useState(null);
   const messagesEndRef = useRef(null);
 
+  // Signing in or out switches account: start from a fresh chat
+  const accountId = user?.public_id;
+  const firstAccount = useRef(accountId);
   useEffect(() => {
-    initializeSession();
-  }, [selectedBank]);
+    if (firstAccount.current === accountId) return;
+    firstAccount.current = accountId;
+    startNewChat();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountId]);
 
   useEffect(() => {
-    scrollToBottom();
+    // Nothing to scroll to on the welcome screen; keep the hero at the top
+    if (messages.length) scrollToBottom();
   }, [messages]);
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    // Scroll only the message list (scrollIntoView would also scroll the page)
+    const list = messagesEndRef.current?.parentElement;
+    if (list) list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
   };
 
-  const initializeSession = async () => {
+  const startNewChat = () => {
+    setMessages([]);
+    setPendingQuestion(null);
+    setInputMessage('');
+    setSessionId(newChatId());
+    setHistoryOpen(false);
+  };
+
+  const openChat = async (session) => {
+    setHistoryOpen(false);
+    if (session.session_id === sessionId && messages.length) return;
+    setLoadingChat(true);
     try {
-      const response = await chatAPI.newSession({ bank_name: selectedBank });
-      setSessionId(response.data.session.session_id);
+      const response = await chatAPI.getMessages(session.session_id);
+      setSessionId(response.data.session_id);
+      setPendingQuestion(null);
+      if (response.data.bank_name) setSelectedBank(response.data.bank_name);
+      setMessages(
+        response.data.messages.map((m) => ({
+          id: `h-${m.id}`,
+          type: m.role === 'user' ? 'user' : 'bot',
+          content: m.content,
+          sources: m.sources,
+          timestamp: new Date(m.created_at),
+        }))
+      );
     } catch (error) {
-      console.error('Error creating session:', error);
+      toast.error('Could not open that chat');
+    } finally {
+      setLoadingChat(false);
     }
+  };
+
+  const handleChatDeleted = (id) => {
+    if (id === sessionId) startNewChat();
   };
 
   const handleSendMessage = async (
@@ -69,6 +129,8 @@ const ChatInterface = () => {
         bank_name: bank,
         language,
         ...(coords ? { location: coords } : {}),
+        // Typed reply to "which bank?" (e.g. "SBI"): lets the server answer the original question
+        ...(echo && pendingQuestion ? { pending_question: pendingQuestion } : {}),
       });
 
       const botMessage = {
@@ -77,15 +139,26 @@ const ChatInterface = () => {
         content: response.data.response,
         sources: response.data.sources,
         bankOptions: response.data.needs_bank ? response.data.banks : null,
+        followUps: response.data.follow_ups || [],
         timestamp: new Date(),
       };
 
-      // Only the latest "select a bank" prompt keeps its buttons
+      // Only the latest reply keeps its bank buttons and suggested questions
       setMessages((prev) => [
-        ...prev.map((m) => (m.bankOptions ? { ...m, bankOptions: null } : m)),
+        ...prev.map((m) => (m.bankOptions || m.followUps?.length ? { ...m, bankOptions: null, followUps: [] } : m)),
         botMessage,
       ]);
-      setPendingQuestion(response.data.needs_bank ? message : null);
+      // The user named a bank in their message: switch the selector to it
+      if (response.data.detected_bank) {
+        setSelectedBank(response.data.detected_bank);
+        bank = response.data.detected_bank;
+      }
+      setPendingQuestion(response.data.needs_bank ? (response.data.pending_question || message) : null);
+      if (response.data.session_id) setSessionId(response.data.session_id);
+      // A saved exchange: refresh the history list
+      if (!response.data.needs_bank && !response.data.needs_location) {
+        setHistoryKey((k) => k + 1);
+      }
 
       // Bot needs the user's location: ask the browser, then ask again with it
       if (response.data.needs_location) {
@@ -162,24 +235,36 @@ const ChatInterface = () => {
     toast.success('Location added to chat');
   };
 
-  const clearChat = () => {
-    setMessages([]);
-    setPendingQuestion(null);
-    initializeSession();
-    toast.info('Chat cleared');
-  };
 
   const quickQuestions = [
-    'How to check bank balance?',
-    'How to open a savings account?',
-    'Find bank branches near me',
-    'How to apply for a personal loan?',
-    'Reset internet banking password',
+    { text: 'How to check bank balance?', icon: <FaWallet /> },
+    { text: 'How to open a savings account?', icon: <FaPiggyBank /> },
+    { text: 'Find bank branches near me', icon: <FaMapMarkedAlt /> },
+    { text: 'How to apply for a personal loan?', icon: <FaHandHoldingUsd /> },
+    { text: 'Reset internet banking password', icon: <FaKey /> },
   ];
 
   return (
     <div className="chat-interface">
+      <ChatHistory
+        activeId={sessionId}
+        refreshKey={historyKey}
+        onSelect={openChat}
+        onNewChat={startNewChat}
+        onDeleted={handleChatDeleted}
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+      />
+      <div className="chat-main">
       <div className="chat-header">
+        <button
+          className="history-toggle"
+          onClick={() => setHistoryOpen(true)}
+          aria-label="Show chat history"
+          title="Chat history"
+        >
+          <FaHistory />
+        </button>
         <BankSelector
           selectedBank={selectedBank}
           onBankSelect={handleBankChoice}
@@ -192,7 +277,7 @@ const ChatInterface = () => {
             whileTap={{ scale: 0.95 }}
             title="Find nearby banks and ATMs"
           >
-            <FaMapMarkerAlt /> Find Locations
+            <FaMapMarkerAlt /> <span>Find Locations</span>
           </motion.button>
           <select
             value={language}
@@ -208,40 +293,59 @@ const ChatInterface = () => {
           </select>
           <motion.button
             className="clear-chat-btn"
-            onClick={clearChat}
+            onClick={startNewChat}
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
+            title="Start a new chat"
           >
-            <FaTrash /> Clear
+            <FaPlus /> <span>New chat</span>
           </motion.button>
         </div>
       </div>
 
       <div className="chat-messages">
         <AnimatePresence>
-          {messages.length === 0 && (
+          {loadingChat && (
+            <motion.div key="loading-chat" className="chat-loading"
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+              <span className="auth-spinner" /> Opening chat…
+            </motion.div>
+          )}
+
+          {messages.length === 0 && !loadingChat && (
             <motion.div
               className="welcome-message"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
+              initial={{ opacity: 0, y: 30, rotateX: 12 }}
+              animate={{ opacity: 1, y: 0, rotateX: 0 }}
+              exit={{ opacity: 0, y: -20, rotateX: -10 }}
+              transition={{ type: 'spring', stiffness: 100, damping: 18 }}
             >
-              <h2>Welcome to Banking Assistant</h2>
-              <p>How can I help you today?</p>
+              <h2 className="welcome-title">
+                Your banking <span className="gradient-text">Mitra.</span>
+              </h2>
+              <p className="welcome-subtitle">
+                Ask in English, हिंदी, తెలుగు or தமிழ் about accounts, loans, cards and UPI, or find your
+                bank&apos;s nearest branch and ATM.
+              </p>
               <div className="quick-questions">
                 {quickQuestions.map((question, index) => (
-                  <motion.button
-                    key={index}
-                    className="quick-question-btn"
-                    onClick={() => handleSendMessage(question)}
-                    whileHover={{ scale: 1.05 }}
-                    whileTap={{ scale: 0.95 }}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: index * 0.1 }}
+                  <motion.div
+                    key={question.text}
+                    initial={{ opacity: 0, y: 40, rotateX: 30 }}
+                    animate={{ opacity: 1, y: 0, rotateX: 0 }}
+                    transition={{ delay: 0.25 + index * 0.08, type: 'spring', stiffness: 120, damping: 14 }}
                   >
-                    {question}
-                  </motion.button>
+                    <TiltCard
+                      as="button"
+                      className="quick-question-btn"
+                      onClick={() => handleSendMessage(question.text)}
+                      whileTap={{ scale: 0.96 }}
+                    >
+                      <span className="quick-icon">{question.icon}</span>
+                      <span className="quick-text">{question.text}</span>
+                      <FaArrowRight className="quick-arrow" />
+                    </TiltCard>
+                  </motion.div>
                 ))}
               </div>
             </motion.div>
@@ -252,6 +356,7 @@ const ChatInterface = () => {
               key={message.id}
               message={message}
               onBankSelect={handleBankChoice}
+              onSuggestion={(q) => !loading && handleSendMessage(q)}
             />
           ))}
         </AnimatePresence>
@@ -259,8 +364,8 @@ const ChatInterface = () => {
         {loading && (
           <motion.div
             className="typing-indicator"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
+            initial={{ opacity: 0, y: 10, rotateX: -30 }}
+            animate={{ opacity: 1, y: 0, rotateX: 0 }}
           >
             <span></span>
             <span></span>
@@ -287,13 +392,15 @@ const ChatInterface = () => {
               className="send-button"
               onClick={() => handleSendMessage()}
               disabled={loading || !inputMessage.trim()}
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
+              whileHover={{ scale: 1.08, rotate: -8 }}
+              whileTap={{ scale: 0.9 }}
+              title="Send"
             >
               <FaPaperPlane />
             </motion.button>
           </div>
         </div>
+      </div>
       </div>
 
       {/* Location Search Modal */}

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import TiltCard from '../UI/TiltCard';
 import { FaMapMarkerAlt, FaSearch, FaCrosshairs, FaTimes } from 'react-icons/fa';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -202,9 +203,11 @@ const LocationSearch = ({ onClose, onLocationSelect }) => {
     >
       <motion.div
         className="location-modal"
-        initial={{ scale: 0.9, y: 50 }}
-        animate={{ scale: 1, y: 0 }}
-        exit={{ scale: 0.9, y: 50 }}
+        initial={{ opacity: 0, scale: 0.92, y: 60, rotateX: 22 }}
+        animate={{ opacity: 1, scale: 1, y: 0, rotateX: 0 }}
+        exit={{ opacity: 0, scale: 0.94, y: 40, rotateX: 16 }}
+        transition={{ type: 'spring', stiffness: 140, damping: 18 }}
+        style={{ transformPerspective: 1200 }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="location-header">
@@ -254,13 +257,13 @@ const LocationSearch = ({ onClose, onLocationSelect }) => {
           ) : results.length > 0 ? (
             <AnimatePresence>
               {results.map((bank, index) => (
-                <motion.div
+                <TiltCard
                   key={`${bank.name}-${bank.distance_km}-${index}`}
+                  max={6}
                   className="location-card"
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.05 }}
-                  whileHover={{ scale: 1.02 }}
+                  initial={{ opacity: 0, y: 30, rotateX: 25 }}
+                  animate={{ opacity: 1, y: 0, rotateX: 0 }}
+                  transition={{ delay: index * 0.05, type: 'spring', stiffness: 140, damping: 16 }}
                   onClick={() => handleSelectLocation(bank)}
                 >
                   <div className="location-icon">
@@ -291,7 +294,7 @@ const LocationSearch = ({ onClose, onLocationSelect }) => {
                   >
                     View on Map →
                   </a>
-                </motion.div>
+                </TiltCard>
               ))}
             </AnimatePresence>
           ) : (

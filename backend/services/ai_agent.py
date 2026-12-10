@@ -25,6 +25,11 @@ class BankingAIAgent:
     def clean_response(self, text):
         if not text:
             return text
+        # No raw HTML in answers: <br> inside a table row becomes "; ", elsewhere a newline
+        text = "\n".join(
+            re.sub(r"<br\s*/?>", "; " if line.lstrip().startswith("|") else "\n", line, flags=re.I)
+            for line in text.split("\n")
+        )
         text = re.sub(r"\n{3,}", "\n\n", text)
         text = "\n".join(line.rstrip() for line in text.split("\n"))
         return text.strip()
@@ -40,14 +45,29 @@ class BankingAIAgent:
         chat = self.client.chat.completions.create(
             model=self.model_name,
             messages=[
-                {"role": "system", "content": "You are a helpful banking assistant for Indian banks."},
+                {"role": "system", "content": "You are BankMitra, a helpful, accurate banking assistant for Indian banks."},
                 {"role": "user", "content": prompt},
             ],
             temperature=0.2,
         )
         return chat.choices[0].message.content
 
-    def process_query(self, user_id, session_id, query, bank_name=None, language="en"):
+    @staticmethod
+    def _split_follow_ups(text):
+        """Pull the 'FOLLOW_UPS: a | b | c' line off the end of an answer."""
+        match = re.search(r"\n?\s*\**FOLLOW[_ -]?UPS\**\s*:\s*(.+?)\s*$", text or "", re.I | re.S)
+        if not match:
+            return text, []
+        items = [re.sub(r"^[\s\-*\d.)]+", "", q).strip().strip('"') for q in re.split(r"\||\n", match.group(1))]
+        return text[:match.start()].rstrip(), [q for q in items if 3 < len(q) <= 90][:3]
+
+    def process_query(self, user_id, session_id, query, bank_name=None, language="en",
+                      history=None, user_name=None):
+        """Answer a banking question.
+
+        history: earlier messages of this chat [{role, content}], so follow-ups make sense.
+        bank_name None means a general answer that applies to any bank.
+        """
         try:
             print(f"[DEBUG] Processing: {query}")
 
@@ -60,6 +80,7 @@ class BankingAIAgent:
                     "sources": [],
                     "language": "en",
                     "needs_location": False,
+                    "follow_ups": [],
                 }
 
             search_results = []
@@ -71,40 +92,51 @@ class BankingAIAgent:
                     print(f"[WARNING] Search failed: {e}")
 
             context = ""
-            if bank_name:
-                context += f"\nBank Context: {bank_name}"
             if search_results:
-                context += "\n\nRelevant Information:"
+                context += "\nRelevant information from the web:"
                 for idx, result in enumerate(search_results[:3], 1):
                     context += f"\n{idx}. {result.get('title', '')}"
                     context += f"\n   {result.get('snippet', '')}"
 
-            prompt = f"""You are an expert Banking Customer Service AI Assistant for Indian banks.
+            recent = "\n".join(
+                f"{'User' if m['role'] == 'user' else 'Assistant'}: {m['content'][:600]}"
+                for m in (history or [])[-6:]
+            )
+            lang = {"en": "English", "hi": "Hindi", "te": "Telugu", "ta": "Tamil",
+                    "bn": "Bengali", "mr": "Marathi"}.get(language, "English")
 
-Your role:
-- Answer banking queries accurately and professionally
-- Provide step-by-step guidance for banking procedures
-- Explain banking terms clearly
-- Help with accounts, loans, cards, and digital banking
+            prompt = f"""You are BankMitra, an expert, friendly AI banking assistant for Indian banks.
 
-Guidelines:
-- Be polite, professional, and helpful
-- Provide accurate information based on context
-- If unsure, suggest contacting the bank
-- Format answers with bullet points or numbered steps when appropriate
-- Use single line breaks between points
-- Keep responses concise and well-organized
-- Avoid excessive spacing between sections
+Who you're talking to: {f"{user_name} (address them by name only occasionally)" if user_name else "a guest user"}
+Bank: {bank_name or "no specific bank: give an answer that applies across Indian banks, and mention where it differs between major banks"}
 
-{context}
+{f"Conversation so far:{chr(10)}{recent}{chr(10)}" if recent else ""}{context}
 
-User Question: {query}
+User's latest message: {query}
 
-Provide a clear, well-formatted answer:"""
+How to answer:
+- First understand what the user actually wants (use the conversation for follow-ups like "what about..." or "and for seniors?") and answer exactly that.
+- Be accurate and practical: steps, eligibility, documents, charges or limits where relevant. If figures change often (rates, charges), give the typical range and say to confirm on the bank's official site or app.
+- Format for a chat bubble on a phone, easy to scan:
+  * Start with ONE short sentence that directly answers the question (no heading before it).
+  * Then 2-4 short sections, each with a "### " heading (e.g. "### Steps", "### Helpline", "### Charges").
+  * Use numbered lists for steps and "-" bullets for options; one idea per line, max ~15 words per line.
+  * Bold only key facts (phone numbers, amounts, app/menu names).
+  * Use a table ONLY to compare 2-4 short items, with at most 3 columns and a few words per cell. Never put steps or long text in tables.
+  * Never use HTML tags (no <br>), never use "---" separators.
+  * End with one "> 💡 **Tip:** ..." line when there is a useful safety or money tip.
+  * Keep the whole answer under about 180 words unless the user asks for detail.
+- If the question is ambiguous, give the most likely answer and ask one short clarifying question at the end.
+- Never ask for or accept passwords, OTPs, PINs, CVV or full card numbers; warn the user if they share them.
+- Reply in {lang}.
+
+After the answer, on a new last line, write exactly:
+FOLLOW_UPS: <question 1> | <question 2> | <question 3>
+with three short, specific follow-up questions the user is likely to ask next (in {lang}, max 8 words each)."""
 
             print("[DEBUG] Generating response with Groq...")
             raw_answer = self._generate(prompt)
-            answer = self.clean_response(raw_answer)
+            answer, follow_ups = self._split_follow_ups(self.clean_response(raw_answer))
             print(f"[DEBUG] Response generated: {len(answer)} characters")
 
             return {
@@ -112,6 +144,7 @@ Provide a clear, well-formatted answer:"""
                 "sources": search_results[:3],
                 "language": language,
                 "needs_location": False,
+                "follow_ups": follow_ups,
             }
 
         except Exception as e:
@@ -126,6 +159,7 @@ Provide a clear, well-formatted answer:"""
                 "sources": [],
                 "language": language,
                 "needs_location": False,
+                "follow_ups": [],
             }
 
     def get_banking_faq_answer(self, question, bank_name=None):

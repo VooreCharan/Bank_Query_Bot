@@ -36,14 +36,18 @@ api.interceptors.response.use(
 
 export const authAPI = {
   guest: () => api.post('/auth/guest'),
+  register: (data) => api.post('/auth/register', data),
+  login: (data) => api.post('/auth/login', data),
   getProfile: () => api.get('/auth/profile'),
   updateProfile: (data) => api.put('/auth/profile', data),
 };
 
 export const chatAPI = {
   sendMessage: (data) => api.post('/chat', data),
-  newSession: (data) => api.post('/chat/new-session', data),
   getSessions: () => api.get('/chat/sessions'),
+  getMessages: (sessionId) => api.get(`/chat/sessions/${encodeURIComponent(sessionId)}/messages`),
+  deleteSession: (sessionId) => api.delete(`/chat/sessions/${encodeURIComponent(sessionId)}`),
+  clearHistory: () => api.delete('/chat/sessions'),
   getBanks: () => api.get('/banks'),
   searchLocations: (data) => api.post('/search-locations', data),
 };
