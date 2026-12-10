@@ -1,0 +1,608 @@
+/* Tools page: calculators, bank comparison, scam check */
+.tools-container {
+  position: relative;
+  width: calc(100% - 40px);
+  max-width: 1120px;
+  margin: 22px auto 40px;
+  padding: 28px;
+  perspective: 1400px;
+  background: var(--glass);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-3d), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.tools-header h1 {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 4.4vw, 3.2rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: #fff;
+  text-shadow: 0 2px 0 #8c9cd2, 0 4px 0 #5f71ad, 0 14px 30px rgba(0, 0, 0, 0.5);
+}
+
+.tools-header h1 .gradient-text {
+  text-shadow: none;
+  filter: drop-shadow(0 3px 0 rgba(36, 80, 160, 0.6));
+}
+
+.tool-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  margin-bottom: 18px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: rgba(3, 6, 16, 0.35);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tool-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tool-tab {
+  position: relative;
+  flex-shrink: 0;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.tool-tab:hover {
+  color: var(--text);
+}
+
+.tool-tab.active {
+  color: #06101f;
+}
+
+.tool-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  background: var(--grad);
+  box-shadow: 0 8px 20px -8px rgba(62, 230, 196, 0.7);
+}
+
+.tool-tab-content {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tool-panel {
+  padding: 24px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: rgba(8, 13, 32, 0.55);
+}
+
+.tool-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  color: var(--text);
+}
+
+.tool-title svg {
+  color: var(--teal);
+}
+
+.tool-step {
+  display: block;
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.tool-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 22px;
+  border: none;
+  border-radius: 14px;
+  background: var(--grad);
+  color: #06101f;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 12px 26px -10px rgba(62, 230, 196, 0.7);
+  white-space: nowrap;
+}
+
+.tool-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* ---------- Calculators ---------- */
+.calc {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.calc-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.calc-field-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.calc-field label {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.calc-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: rgba(3, 6, 16, 0.5);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.calc-input:focus-within {
+  border-color: rgba(62, 230, 196, 0.6);
+}
+
+.calc-input input {
+  width: 110px;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--teal);
+  font: inherit;
+  font-weight: 800;
+  font-size: 1rem;
+  text-align: right;
+}
+
+.calc-range {
+  width: 100%;
+  height: 6px;
+  appearance: none;
+  -webkit-appearance: none;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--teal) 0 var(--fill), rgba(255, 255, 255, 0.1) var(--fill) 100%);
+  cursor: pointer;
+}
+
+.calc-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  border: 4px solid var(--teal);
+  box-shadow: 0 2px 10px rgba(62, 230, 196, 0.6);
+}
+
+.calc-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 4px solid var(--teal);
+}
+
+.calc-hint,
+.calc-note {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.calc-result {
+  padding: 22px;
+  border-radius: 18px;
+  border: 1px solid rgba(62, 230, 196, 0.3);
+  background: linear-gradient(160deg, rgba(62, 230, 196, 0.12), rgba(91, 140, 255, 0.06) 60%, transparent);
+  box-shadow: var(--shadow-3d);
+}
+
+.calc-result-label {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.calc-result-main {
+  margin: 6px 0 16px;
+  font-family: var(--font-display);
+  font-size: clamp(1.9rem, 4vw, 2.6rem);
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: -0.02em;
+}
+
+.calc-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+
+.calc-rows div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--border-strong);
+}
+
+.calc-rows dt {
+  color: var(--muted);
+}
+
+.calc-rows dd {
+  margin: 0;
+  color: var(--text);
+  font-weight: 700;
+}
+
+.split-bar {
+  display: flex;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.split-seg.teal,
+.split-legend i.teal {
+  background: var(--teal);
+}
+
+.split-seg.gold,
+.split-legend i.gold {
+  background: var(--gold);
+}
+
+.split-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.split-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+}
+
+.split-legend b {
+  color: var(--text);
+  margin-left: 4px;
+}
+
+.calc-wide {
+  grid-column: 1 / -1;
+}
+
+.calc-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border: none;
+  background: none;
+  color: var(--teal);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.calc-toggle svg {
+  transition: transform 0.2s ease;
+}
+
+.calc-toggle svg.up {
+  transform: rotate(180deg);
+}
+
+.calc-table {
+  max-height: 340px;
+  overflow: auto;
+  margin-top: 8px;
+}
+
+.calc-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.calc-table th,
+.calc-table td {
+  padding: 8px 12px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.calc-table th:first-child,
+.calc-table td:first-child {
+  text-align: left;
+}
+
+.calc-table th {
+  position: sticky;
+  top: 0;
+  background: #0e1531;
+  color: var(--teal);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* ---------- Compare ---------- */
+.compare-banks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.compare-chip {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.compare-chip:hover {
+  border-color: rgba(62, 230, 196, 0.45);
+}
+
+.compare-chip.on {
+  border-color: transparent;
+  background: var(--grad);
+  color: #06101f;
+}
+
+.compare-topic {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.compare-topic select,
+.compare-topic input {
+  height: 46px;
+  min-width: 200px;
+  flex: 1;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: rgba(3, 6, 16, 0.5);
+  color: var(--text);
+  font: inherit;
+}
+
+.compare-topic select option {
+  background: #0e1531;
+}
+
+.compare-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
+  color: var(--muted);
+}
+
+.compare-result {
+  margin-top: 22px;
+  padding: 20px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: rgba(3, 6, 16, 0.35);
+  color: var(--text);
+  line-height: 1.6;
+}
+
+/* ---------- Scam check ---------- */
+.scam-input {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: rgba(3, 6, 16, 0.5);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+
+.scam-input:focus {
+  border-color: rgba(62, 230, 196, 0.6);
+}
+
+.scam-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.scam-examples {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.scam-examples button {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.scam-result {
+  margin-top: 20px;
+  padding: 20px;
+  border-radius: 18px;
+  border: 1px solid;
+  color: var(--text);
+}
+
+.scam-result.high {
+  border-color: rgba(255, 107, 129, 0.55);
+  background: linear-gradient(160deg, rgba(255, 107, 129, 0.16), rgba(255, 107, 129, 0.03));
+}
+
+.scam-result.medium {
+  border-color: rgba(245, 194, 107, 0.55);
+  background: linear-gradient(160deg, rgba(245, 194, 107, 0.16), rgba(245, 194, 107, 0.03));
+}
+
+.scam-result.low {
+  border-color: rgba(62, 230, 196, 0.5);
+  background: linear-gradient(160deg, rgba(62, 230, 196, 0.14), rgba(62, 230, 196, 0.03));
+}
+
+.scam-verdict {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.scam-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  font-size: 1.3rem;
+}
+
+.scam-result.high .scam-icon { background: var(--danger); color: #1a0008; }
+.scam-result.medium .scam-icon { background: var(--gold); color: #1d1200; }
+.scam-result.low .scam-icon { background: var(--teal); color: #03140f; }
+
+.scam-verdict h3 {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+}
+
+.scam-verdict p {
+  margin: 0;
+  color: var(--text);
+}
+
+.scam-result h4 {
+  margin: 18px 0 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.scam-result ul {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.6;
+}
+
+.scam-call {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--danger);
+  color: #1a0008;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+@media (max-width: 860px) {
+  .calc {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .tools-container {
+    width: calc(100% - 20px);
+    margin: 12px auto 24px;
+    padding: 18px 14px;
+    border-radius: 22px;
+  }
+
+  .tool-panel {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .calc-input input {
+    width: 92px;
+  }
+
+  .calc-field-top {
+    flex-wrap: wrap;
+  }
+
+  .compare-topic .tool-primary,
+  .scam-actions .tool-primary {
+    width: 100%;
+  }
+}

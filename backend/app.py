@@ -9,6 +9,7 @@ from routes.auth import auth_bp
 from routes.chat import chat_bp
 from routes.updates import updates_bp
 from routes.location import location_bp
+from routes.tools import tools_bp
 
 def create_app():
     app = Flask(__name__)
@@ -30,6 +31,7 @@ def create_app():
     app.register_blueprint(chat_bp, url_prefix='/api')
     app.register_blueprint(updates_bp, url_prefix='/api')
     app.register_blueprint(location_bp, url_prefix='/api')
+    app.register_blueprint(tools_bp, url_prefix='/api')
     
     # Health check
     @app.route('/api/health')

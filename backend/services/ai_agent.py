@@ -1,6 +1,7 @@
 from groq import Groq
 from services.search_service import SearchService
 from services.bank_directory import facts_for_query
+from services.tools import calculation_facts
 from config import Config
 import re
 
@@ -62,10 +63,13 @@ class BankingAIAgent:
         items = [re.sub(r"^[\s\-*\d.)]+", "", q).strip().strip('"') for q in re.split(r"\||\n", match.group(1))]
         return text[:match.start()].rstrip(), [q for q in items if 3 < len(q) <= 90][:3]
 
-    def build_prompt(self, query, bank_name=None, language="en", history=None, user_name=None):
-        """Search the web and build the answer prompt. Returns (prompt, search_results)."""
+    def build_prompt(self, query, bank_name=None, language="en", history=None, user_name=None, document=None):
+        """Search the web and build the answer prompt. Returns (prompt, search_results).
+
+        document: {'filename', 'excerpts'} of a file the user uploaded, answered from first.
+        """
         search_results = []
-        if self.search_service:
+        if self.search_service and not document:
             try:
                 search_results = self.search_service.search_banking_info(query, bank_name)
                 print(f"[DEBUG] Found {len(search_results)} search results")
@@ -79,9 +83,21 @@ class BankingAIAgent:
                 context += f"\n{idx}. {result.get('title', '')}"
                 context += f"\n   {result.get('snippet', '')}"
 
-        verified = facts_for_query(query, bank_name)
+        # With a document, contacts only for a chosen bank (not every bank's list)
+        verified = facts_for_query(query, bank_name) if (bank_name or not document) else ''
         if verified:
             context = f"\nVERIFIED CONTACTS (from the banks' official websites):\n{verified}\n" + context
+
+        calculation = calculation_facts(query)
+        if calculation:
+            context = f"\n{calculation}\n" + context
+
+        if document:
+            context = (f"\nDOCUMENT the user uploaded (\"{document['filename']}\"), relevant parts:\n"
+                       f"<<<\n{document['excerpts']}\n>>>\n"
+                       "Answer from this document first and say when something isn't in it. Explain terms, "
+                       "charges and dates in simple words. Never repeat full account, card, PAN or Aadhaar "
+                       "numbers from it: show only the last 4 digits.\n" + context)
 
         recent = "\n".join(
             f"{'User' if m['role'] == 'user' else 'Assistant'}: {m['content'][:600]}"
@@ -93,7 +109,7 @@ class BankingAIAgent:
         prompt = f"""You are BankMitra, an expert, friendly AI banking assistant for Indian banks.
 
 Who you're talking to: {f"{user_name} (address them by name only occasionally)" if user_name else "a guest user"}
-Bank: {bank_name or "no specific bank: give an answer that applies across Indian banks, and mention where it differs between major banks"}
+Bank: {bank_name or ("the bank in the user's document; answer about this document only, do not compare with other banks" if document else "no specific bank: give an answer that applies across Indian banks, and mention where it differs between major banks")}
 
 {f"Conversation so far:{chr(10)}{recent}{chr(10)}" if recent else ""}{context}
 
@@ -124,7 +140,7 @@ with three short, specific follow-up questions the user is likely to ask next (i
     UNAVAILABLE = ("The AI service is currently unavailable because the Groq API "
                    "key or model configuration is not valid.")
 
-    def stream_query(self, query, bank_name=None, language="en", history=None, user_name=None):
+    def stream_query(self, query, bank_name=None, language="en", history=None, user_name=None, document=None):
         """Answer like process_query, but yield the text as it is written.
 
         Yields ('delta', text) pieces, then one ('done', result) with the cleaned
@@ -137,7 +153,7 @@ with three short, specific follow-up questions the user is likely to ask next (i
             return
         raw = ""
         try:
-            prompt, search_results = self.build_prompt(query, bank_name, language, history, user_name)
+            prompt, search_results = self.build_prompt(query, bank_name, language, history, user_name, document)
             result["sources"] = search_results[:3]
             stream = self.client.chat.completions.create(
                 model=self.model_name,
@@ -164,7 +180,7 @@ with three short, specific follow-up questions the user is likely to ask next (i
         yield "done", {**result, "answer": answer, "follow_ups": follow_ups}
 
     def process_query(self, user_id, session_id, query, bank_name=None, language="en",
-                      history=None, user_name=None):
+                      history=None, user_name=None, document=None):
         """Answer a banking question.
 
         history: earlier messages of this chat [{role, content}], so follow-ups make sense.
@@ -185,7 +201,7 @@ with three short, specific follow-up questions the user is likely to ask next (i
                     "follow_ups": [],
                 }
 
-            prompt, search_results = self.build_prompt(query, bank_name, language, history, user_name)
+            prompt, search_results = self.build_prompt(query, bank_name, language, history, user_name, document)
 
             print("[DEBUG] Generating response with Groq...")
             raw_answer = self._generate(prompt)

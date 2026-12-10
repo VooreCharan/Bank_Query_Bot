@@ -116,6 +116,18 @@ export const chatAPI = {
   searchLocations: (data) => api.post('/search-locations', data),
 };
 
+export const toolsAPI = {
+  compareOptions: () => api.get('/compare/options'),
+  compare: (data) => api.post('/compare', data),
+  scamCheck: (data) => api.post('/scam-check', data),
+  uploadDocument: (file) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.post('/documents', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
+  deleteDocument: (id) => api.delete(`/documents/${encodeURIComponent(id)}`),
+};
+
 export const updatesAPI = {
   getUpdates: (params) => api.get('/updates', { params }),
   getCategories: () => api.get('/updates/categories'),

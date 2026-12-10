@@ -4,8 +4,10 @@ from services.ai_agent import BankingAIAgent
 from services.banking_data_service import BankingDataService
 from services.location_service import LocationService
 from services.nearby_answer import is_location_query, answer_location_query
-from services.intent_router import IntentRouter, CONVERSATIONAL, BANK_SPECIFIC, LOCATION, GOODBYE, THANKS
-from models.user import db, User, ChatSession, ChatMessage
+from services.intent_router import IntentRouter, CONVERSATIONAL, BANK_SPECIFIC, LOCATION, GOODBYE, THANKS, GREETING
+from models.user import db, User, ChatSession, ChatMessage, ChatDocument
+from services.documents import relevant_excerpts
+from services.tools import detect_tool
 from sqlalchemy import func
 import json
 import uuid
@@ -95,6 +97,14 @@ def _route_chat(user_id, data):
     name = user.username.split()[0] if user and not user.is_guest else None
     history = _recent_history(session_id, user_id)
 
+    # A document the user attached: questions are answered from it
+    document = None
+    if data.get('document_id'):
+        doc = ChatDocument.query.filter_by(public_id=str(data['document_id']), user_id=user_id).first()
+        if not doc:
+            return 'reply', {'error': 'That document is no longer available. Please upload it again.'}, 404
+        document = {'filename': doc.filename, 'excerpts': relevant_excerpts(doc.text, query)}
+
     # 1) Understand the message: intent + any bank named in it ("SBI min balance")
     routed = {}
     if is_location_query(query):
@@ -115,6 +125,10 @@ def _route_chat(user_id, data):
         'detected_bank': next((b for b in (mentioned_bank, bank_name)
                                if b and b != GENERAL_BANK and b != data.get('bank_name')), None),
     }
+
+    # With a document attached, everything but hello/thanks/bye is a question about it
+    if document and intent not in (GREETING, THANKS, GOODBYE):
+        intent = 'document'
 
     # 2) Greetings, thanks, small talk, off-topic: reply right away, no bank needed
     if intent in CONVERSATIONAL:
@@ -165,6 +179,9 @@ def _route_chat(user_id, data):
     return 'ai', {
         'base': base, 'session_id': session.session_id, 'query': query, 'bank': effective_bank,
         'language': language, 'history': history, 'name': name,
+        'document': document,
+        # A calculator / comparison / scam-check page that helps with this question
+        'tool': None if document else detect_tool(query),
     }
 
 
@@ -176,6 +193,7 @@ def _ai_payload(job, response, message_id):
         'language': response['language'],
         'follow_ups': response.get('follow_ups', []),
         'message_id': message_id,
+        'tool': job.get('tool'),
     }
 
 
@@ -198,6 +216,7 @@ def chat():
             language=job['language'],
             history=job['history'],
             user_name=job['name'],
+            document=job['document'],
         )
         message_id = _save_exchange(job['session_id'], job['query'], response['answer'],
                                     response['sources'], job['bank'])
@@ -243,7 +262,7 @@ def chat_stream():
         def generator():
             response = None
             for kind, value in ai_agent.stream_query(job['query'], job['bank'], job['language'],
-                                                     job['history'], job['name']):
+                                                     job['history'], job['name'], job['document']):
                 if kind == 'delta':
                     yield _sse('delta', {'text': value})
                 else:
@@ -410,6 +429,7 @@ def delete_all_sessions():
         if ids:
             ChatMessage.query.filter(ChatMessage.session_id.in_(ids)).delete(synchronize_session=False)
             ChatSession.query.filter_by(user_id=user_id).delete()
+        ChatDocument.query.filter_by(user_id=user_id).delete()
         db.session.commit()
         return jsonify({'deleted': len(ids)}), 200
     except Exception as e:
