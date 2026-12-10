@@ -49,8 +49,29 @@ def create_app():
 
 app = create_app()
 
+def protect_tables():
+    """On Postgres (Supabase), turn on row level security for the app's tables.
+
+    Supabase exposes tables in the public schema through its web API. With RLS on
+    and no policies, that API can't read or write them, while this app, which
+    connects directly as the table owner, works as before.
+    """
+    if db.engine.dialect.name != 'postgresql':
+        return
+    from sqlalchemy import text
+    try:
+        with db.engine.begin() as conn:
+            for table in db.metadata.sorted_tables:
+                schema = table.schema or 'public'
+                conn.execute(text(f'ALTER TABLE "{schema}"."{table.name}" ENABLE ROW LEVEL SECURITY'))
+        print(f"✓ Row level security on for {len(db.metadata.sorted_tables)} tables")
+    except Exception as e:
+        print(f"[WARNING] Could not enable row level security: {e}")
+
+
 with app.app_context():
     db.create_all()
+    protect_tables()
 
 if __name__ == "__main__":
     app.run(debug=True, host="0.0.0.0", port=5000)
